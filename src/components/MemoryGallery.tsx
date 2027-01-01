@@ -46,8 +46,8 @@ export function MemoryGallery({
             >
               One year. Many stories.
             </h2>
-            <p className="mt-2.5 max-w-[46ch] text-[15px] leading-relaxed text-sepia sm:text-base">
-              Every person has a different story. Together, they make ours.
+            <p className="mt-2 text-sm text-sepia sm:text-[15px]">
+              Different stories, together in one book.
             </p>
           </div>
 
@@ -138,9 +138,8 @@ export function MemoryGallery({
             <h3 className="mt-5 font-serif text-2xl font-normal text-ink sm:text-[1.75rem]">
               The first page is waiting for you.
             </h3>
-            <p className="mt-3 text-[15px] leading-relaxed text-sepia">
-              No stories have been added yet. Pause for a moment, reflect on your 2026, and be the
-              first voice in Vicharanashala&rsquo;s 2027 memory book.
+            <p className="mt-2.5 text-sm text-sepia">
+              Be the first to leave a page from 2026.
             </p>
             <button
               type="button"

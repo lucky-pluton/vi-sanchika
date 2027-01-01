@@ -39,10 +39,8 @@ export function HeroSection({
               <em className="font-serif text-saffron italic">something.</em>
             </h1>
 
-            <p className="mt-6 max-w-[54ch] text-base leading-[1.75] text-sepia sm:text-lg">
-              Some moments make us smile. Some teach us something. Some stay with us forever. Before
-              we step into another year, let&rsquo;s pause and collect the little pieces that made
-              2026 ours.
+            <p className="mt-5 max-w-[44ch] text-base leading-relaxed text-sepia sm:text-lg">
+              Pause, look back at 2026, and leave a page for what comes next.
             </p>
 
             <div className="mt-9 flex flex-wrap items-center gap-3.5">
@@ -70,9 +68,9 @@ export function HeroSection({
               </button>
             </div>
 
-            <p className="mt-7 flex items-center gap-2 text-sm text-sepia-light">
+            <p className="mt-6 flex items-center gap-2 text-sm text-sepia-light">
               <Feather className="h-3.5 w-3.5 text-teal" aria-hidden="true" />
-              <span>No account needed. Write freely and become part of our shared story.</span>
+              <span>No login required.</span>
             </p>
           </div>
 
@@ -159,20 +157,16 @@ export function HeroSection({
               2026
             </span>
             <div className="h-px flex-1 bg-rule" aria-hidden="true" />
-            <p className="shrink-0 text-sm text-sepia sm:text-[15px]">A year of experiences.</p>
+            <p className="shrink-0 text-sm text-sepia sm:text-[15px]">To remember.</p>
           </div>
           <div className="flex items-baseline gap-4">
             <span className="font-serif text-3xl font-normal tracking-tight text-teal sm:text-4xl">
               2027
             </span>
             <div className="h-px flex-1 bg-rule" aria-hidden="true" />
-            <p className="shrink-0 text-sm text-sepia sm:text-[15px]">A year of possibilities.</p>
+            <p className="shrink-0 text-sm text-sepia sm:text-[15px]">To begin.</p>
           </div>
         </div>
-
-        <p className="mt-6 text-center font-serif text-sm tracking-wide text-sepia-light italic">
-          &ldquo;A year to remember. A year to begin.&rdquo;
-        </p>
       </div>
     </section>
   );

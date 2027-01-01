@@ -31,24 +31,24 @@ const LETTER_TYPES: Array<{
   {
     type: 'person',
     title: 'To Someone Special',
-    subtitle: 'For a particular individual',
-    description: 'Enter the person’s name and write a personal note meant just for them.',
+    subtitle: 'An individual',
+    description: 'A personal note.',
     icon: Heart,
     accent: 'saffron',
   },
   {
     type: 'team',
     title: 'To a Team',
-    subtitle: 'Group, department or colleagues',
-    description: 'Share appreciation, encouragement or a memory with a whole team.',
+    subtitle: 'A group or crew',
+    description: 'A collective note.',
     icon: Users,
     accent: 'teal',
   },
   {
     type: 'community',
     title: 'To Vicharanashala',
-    subtitle: 'For the entire community',
-    description: 'No individual recipient needed. Write something for everyone to carry into 2027.',
+    subtitle: 'Everyone',
+    description: 'For the whole community.',
     icon: Sparkles,
     accent: 'saffron',
   },
@@ -247,8 +247,8 @@ export function LetterComposer({ onBackToLetters }: LetterComposerProps) {
           >
             Put your thoughts into words.
           </h1>
-          <p className="mt-2 text-[15px] leading-relaxed text-sepia">
-            There&rsquo;s no perfect way to write a letter. Just write what you feel.
+          <p className="mt-2 text-sm text-sepia-light">
+            Just write what you feel.
           </p>
         </div>
 
@@ -431,24 +431,18 @@ export function LetterComposer({ onBackToLetters }: LetterComposerProps) {
                 <span>{fieldErrors.content}</span>
               </p>
             ) : (
-              <span className="text-sepia-light">
-                Thank-you notes, appreciation, encouragement, apologies or wishes — anything unspoken.
-              </span>
+              <span className="text-sepia-light">Anonymous &amp; unedited.</span>
             )}
             <span className="shrink-0 tabular-nums text-sepia-light">{content.length} / 3000</span>
           </div>
         </div>
 
         {/* Anonymous identity reassurance (honest, clear, no overclaiming) */}
-        <div className="mt-7 flex items-start gap-3 rounded-2xl border border-teal/20 bg-teal-soft/45 px-4 py-3.5">
-          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-teal-deep" aria-hidden="true" />
-          <p className="text-xs leading-relaxed text-sepia">
-            <strong className="font-medium text-ink">
-              Your identity will remain anonymous. Your name will not appear anywhere on the
-              published letter.
-            </strong>{' '}
-            We do not ask for your name, email, or phone number, and letters are never linked to
-            diary entries. Each letter is briefly reviewed before appearing publicly.
+        <div className="mt-7 flex items-center gap-3 rounded-2xl border border-teal/20 bg-teal-soft/45 px-4 py-3">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-teal-deep" aria-hidden="true" />
+          <p className="text-xs text-sepia">
+            <strong className="font-medium text-ink">Anonymous</strong> — your name is never
+            asked or shown. Reviewed before publishing.
           </p>
         </div>
 

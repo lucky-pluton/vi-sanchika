@@ -121,14 +121,9 @@ export function UnsaidLettersSection({
               &ldquo;Some words deserve to find their way to someone.&rdquo;
             </p>
 
-            <div className="mt-6 max-w-[56ch] space-y-3 text-[15px] leading-[1.8] text-sepia sm:text-base">
-              <p>Sometimes, the most meaningful things are the ones we never say aloud.</p>
-              <p>
-                Maybe someone helped you when you needed it. Maybe someone inspired you. Maybe you
-                simply want to thank someone for being part of your journey.
-              </p>
-              <p className="font-medium text-ink">Here&rsquo;s your little space to say it.</p>
-            </div>
+            <p className="mt-4 max-w-[44ch] text-[15px] leading-relaxed text-sepia sm:text-base">
+              Say what you never said aloud — anonymously, to a friend, a team, or everyone.
+            </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-4">
               <button
@@ -140,7 +135,7 @@ export function UnsaidLettersSection({
                 <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
               </button>
               <span className="text-xs text-sepia-light">
-                Completely optional &middot; No sender name asked
+                Optional &middot; Anonymous
               </span>
             </div>
           </div>
@@ -187,9 +182,8 @@ export function UnsaidLettersSection({
             <h3 className="mt-2 font-serif text-3xl leading-tight font-normal text-ink sm:text-4xl">
               A few words, from one heart to another.
             </h3>
-            <p className="mt-2 text-sm text-sepia sm:text-[15px]">
-              Search your name, your team, or &ldquo;Vicharanashala&rdquo; to see if someone left a
-              letter waiting for you.
+            <p className="mt-2 text-sm text-sepia">
+              Search your name or team to check for letters.
             </p>
           </div>
 
@@ -307,9 +301,8 @@ export function UnsaidLettersSection({
             <h4 className="mt-4 font-serif text-2xl font-normal text-ink">
               The letter box is quiet for now.
             </h4>
-            <p className="mt-2.5 text-sm leading-relaxed text-sepia sm:text-[15px]">
-              No letters have been published yet. If someone comes to mind — a friend, a team, or
-              the whole community — leave the first unsaid letter here.
+            <p className="mt-2 text-sm text-sepia">
+              No letters published yet. Leave the first one.
             </p>
             <button
               type="button"
@@ -428,16 +421,12 @@ export function UnsaidLettersSection({
             </div>
           </div>
 
-          <p className="text-sm leading-relaxed text-sepia sm:text-base">
-            Not every feeling needs an explanation. Sometimes, it just needs a letter.
-          </p>
-
-          <p className="mt-4 font-serif text-2xl leading-[1.4] font-normal text-ink italic sm:text-3xl">
+          <p className="font-serif text-xl leading-relaxed font-normal text-ink italic sm:text-2xl">
             &ldquo;Maybe you won&rsquo;t know who wrote it. But you&rsquo;ll know that someone
             thought of you.&rdquo;
           </p>
 
-          <p className="mt-5 font-note text-2xl text-teal-deep">
+          <p className="mt-4 font-note text-2xl text-teal-deep">
             Some words were waiting for 2027.
           </p>
         </div>

@@ -216,9 +216,8 @@ export function CelebrationSection() {
           HAPPY NEW YEAR <span className="text-saffron">2027</span>!
         </p>
 
-        <p className="mx-auto mt-6 max-w-xl text-base leading-[1.8] text-sepia sm:text-lg">
-          May the coming year bring new ideas, unexpected friendships, meaningful experiences and
-          countless reasons to smile.
+        <p className="mx-auto mt-5 max-w-md text-base text-sepia sm:text-lg">
+          Wishing you new ideas, warm friendships, and countless smiles.
         </p>
 
         <div className="mt-9">

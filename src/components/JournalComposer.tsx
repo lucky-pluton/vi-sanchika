@@ -577,9 +577,8 @@ export function JournalComposer({
               >
                 What is your best memory of 2026?
               </label>
-              <p id="memory-hint" className="text-[15px] leading-relaxed text-sepia">
-                It could be an achievement, a conversation, a small happy moment, a new friendship,
-                something you learned, or simply a day you wish you could relive.
+              <p id="memory-hint" className="text-sm text-sepia-light">
+                A moment, a person, or a day you&rsquo;d relive.
               </p>
               <textarea
                 ref={memoryInputRef}
@@ -613,7 +612,7 @@ export function JournalComposer({
                     <span>{fieldErrors.memory2026}</span>
                   </p>
                 ) : (
-                  <span className="text-sepia-light">Take your time. Write as much as you like.</span>
+                  <span className="text-sepia-light">Take your time.</span>
                 )}
                 <span className="shrink-0 tabular-nums text-sepia-light">
                   {memory2026.length} / 2500
@@ -647,9 +646,8 @@ export function JournalComposer({
               >
                 What is one thing you want to achieve, experience or change in 2027?
               </label>
-              <p id="resolution-hint" className="text-[15px] leading-relaxed text-sepia">
-                It doesn&rsquo;t have to be a big resolution. Sometimes the smallest intentions make
-                the biggest difference.
+              <p id="resolution-hint" className="text-sm text-sepia-light">
+                Big or small — one intention for the year ahead.
               </p>
               <textarea
                 ref={resolutionInputRef}
@@ -683,7 +681,7 @@ export function JournalComposer({
                     <span>{fieldErrors.resolution2027}</span>
                   </p>
                 ) : (
-                  <span className="text-sepia-light">A quiet promise to your future self.</span>
+                  <span className="text-sepia-light">For your future self.</span>
                 )}
                 <span className="shrink-0 tabular-nums text-sepia-light">
                   {resolution2027.length} / 1500
@@ -708,9 +706,8 @@ export function JournalComposer({
               >
                 A picture holds a thousand memories.
               </h2>
-              <p className="mt-3 text-[15px] leading-relaxed text-sepia">
-                Add photographs that remind you of your 2026. They could be from events,
-                celebrations, work, friends, campus or even an ordinary day that became special.
+              <p className="mt-2 text-sm text-sepia-light">
+                Optional — up to 3 photos from your 2026.
               </p>
             </div>
 
@@ -832,8 +829,8 @@ export function JournalComposer({
             )}
 
             {photos.length === 0 && (
-              <p className="text-center text-sm text-sepia-light">
-                You can skip this step if you&rsquo;d prefer to share only your words.
+              <p className="text-center text-xs text-sepia-light">
+                Optional — skip if you prefer words only.
               </p>
             )}
           </div>
@@ -854,8 +851,8 @@ export function JournalComposer({
               >
                 Here is your page in VI-Sanchika.
               </h2>
-              <p className="mt-2 text-sm text-sepia">
-                Read it over once. You can edit any part before preserving it in our collective memory book.
+              <p className="mt-2 text-sm text-sepia-light">
+                One last look before we bind it into the book.
               </p>
             </div>
 
