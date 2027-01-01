@@ -1,4 +1,5 @@
 import { isPostgresConfigured } from './db-postgres.js';
+import { isSupabaseConfigured } from './db-supabase.js';
 
 export class DatabaseNotConfiguredError extends Error {
   constructor() {
@@ -14,6 +15,7 @@ let cachedAdapter = null;
 
 export function getActiveDbMode() {
   if (isPostgresConfigured()) return 'postgres';
+  if (isSupabaseConfigured()) return 'supabase';
   if (process.env.VERCEL) return 'unconfigured';
   return 'sqlite';
 }
@@ -23,6 +25,11 @@ export async function getStore() {
 
   if (isPostgresConfigured()) {
     cachedAdapter = await import('./db-postgres.js');
+    return cachedAdapter;
+  }
+
+  if (isSupabaseConfigured()) {
+    cachedAdapter = await import('./db-supabase.js');
     return cachedAdapter;
   }
 

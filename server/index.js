@@ -156,7 +156,7 @@ function requireAdmin(req, res, next) {
 }
 
 function handleApiError(res, err, fallbackMessage) {
-  if (err instanceof DatabaseNotConfiguredError) {
+  if (err instanceof DatabaseNotConfiguredError || err?.status === 503) {
     return res.status(503).json({ error: err.message });
   }
   console.error(fallbackMessage, err);
