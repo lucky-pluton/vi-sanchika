@@ -1,0 +1,274 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Newsreader", "Georgia", "Times New Roman", serif;
+  --font-sans: "Inter", "Noto Sans Devanagari", system-ui, -apple-system, sans-serif;
+  --font-deva: "Noto Sans Devanagari", "Inter", sans-serif;
+  --font-note: "Caveat", cursive;
+
+  --color-cream: #faf6f0;
+  --color-parchment: #f3ede2;
+  --color-paper: #fffdfa;
+  --color-ink: #26211c;
+  --color-sepia: #5e5347;
+  --color-sepia-light: #7c7063;
+  --color-rule: #e3d9ca;
+  --color-rule-strong: #cfc1ad;
+
+  --color-saffron: #c96a1b;
+  --color-saffron-bright: #df822c;
+  --color-saffron-deep: #a55212;
+  --color-saffron-soft: #faf0e4;
+
+  --color-teal: #2e797c;
+  --color-teal-bright: #499a9d;
+  --color-teal-deep: #215e61;
+  --color-teal-soft: #e7f2f2;
+
+  --color-danger: #a23b2a;
+  --color-danger-soft: #fbedea;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--color-cream);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--color-cream);
+    color: var(--color-ink);
+    overflow-x: clip;
+  }
+
+  /* Accessible visible focus rings */
+  :focus-visible {
+    outline: 2.5px solid var(--color-teal);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
+
+  /* Form controls inherit typography and stay >= 16px to avoid iOS zoom */
+  input,
+  textarea,
+  select,
+  button {
+    font: inherit;
+  }
+}
+
+/* Subtle cotton-paper grain backdrop */
+.paper-grain {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  opacity: 0.032;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Subtle ruled notebook lines inside journal writing areas */
+.journal-ruled {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent,
+    transparent 31px,
+    rgba(207, 193, 173, 0.36) 31px,
+    rgba(207, 193, 173, 0.36) 32px
+  );
+  background-position: 0 12px;
+  line-height: 32px;
+}
+
+/* Soft editorial paper shadows */
+.shadow-sheet {
+  box-shadow:
+    0 1px 2px rgba(38, 33, 28, 0.04),
+    0 10px 28px -12px rgba(38, 33, 28, 0.1),
+    0 24px 48px -24px rgba(105, 76, 48, 0.12);
+}
+
+.shadow-card {
+  box-shadow:
+    0 1px 2px rgba(38, 33, 28, 0.04),
+    0 8px 22px -12px rgba(38, 33, 28, 0.08);
+}
+
+/* Washi / masking tape accent on scrapbook cards */
+.washi-tape {
+  position: absolute;
+  width: 68px;
+  height: 18px;
+  background: linear-gradient(
+    180deg,
+    rgba(223, 130, 44, 0.24) 0%,
+    rgba(223, 130, 44, 0.17) 100%
+  );
+  border-left: 1px dashed rgba(201, 106, 27, 0.22);
+  border-right: 1px dashed rgba(201, 106, 27, 0.22);
+  box-shadow: 0 1px 2px rgba(38, 33, 28, 0.06);
+}
+
+.washi-tape-teal {
+  background: linear-gradient(
+    180deg,
+    rgba(73, 154, 157, 0.24) 0%,
+    rgba(73, 154, 157, 0.16) 100%
+  );
+  border-left: 1px dashed rgba(46, 121, 124, 0.22);
+  border-right: 1px dashed rgba(46, 121, 124, 0.22);
+}
+
+/* Validation styling: only after interaction via :user-invalid */
+.journal-input:is(:user-invalid, .user-invalid-fallback) {
+  border-color: var(--color-danger);
+  background-color: var(--color-danger-soft);
+}
+
+/* Smooth step/page reveal */
+.page-turn {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .page-turn {
+    animation: pageTurnIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .gentle-float {
+    animation: gentleFloat 9s ease-in-out infinite;
+  }
+
+  .gentle-float-alt {
+    animation: gentleFloatAlt 11s ease-in-out infinite;
+  }
+}
+
+@keyframes pageTurnIn {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes gentleFloat {
+  0%, 100% {
+    transform: translateY(0) rotate(-3deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(-2.4deg);
+  }
+}
+
+@keyframes gentleFloatAlt {
+  0%, 100% {
+    transform: translateY(0) rotate(3.2deg);
+  }
+  50% {
+    transform: translateY(-5px) rotate(2.5deg);
+  }
+}
+
+/* Native <dialog> modal styling & scroll containment (Modern Web Guidance) */
+dialog.journal-dialog {
+  opacity: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  max-width: min(760px, calc(100vw - 24px));
+  width: 100%;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  overflow: visible;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.26s;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.journal-dialog {
+    transform: scale(0.96) translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.journal-dialog {
+    transition-duration: 0.12s;
+  }
+}
+
+dialog.journal-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.journal-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(38, 33, 28, 0);
+  backdrop-filter: blur(0px);
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: 0.26s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+dialog.journal-dialog[open]:where(:not([data-closing])) {
+  opacity: 1;
+
+  @starting-style {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    transform: scale(1) translateY(0);
+
+    @starting-style {
+      transform: scale(0.96) translateY(8px);
+    }
+  }
+}
+
+dialog.journal-dialog[open]:where(:not([data-closing]))::backdrop {
+  background-color: rgba(38, 33, 28, 0.48);
+  backdrop-filter: blur(3px);
+
+  @starting-style {
+    background-color: rgba(38, 33, 28, 0);
+    backdrop-filter: blur(0px);
+  }
+}
+
+/* Visually hidden utility keeping text accessible to screen readers */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* Logo blend seamlessly on warm cream paper */
+.brand-logo-blend {
+  mix-blend-mode: multiply;
+}
