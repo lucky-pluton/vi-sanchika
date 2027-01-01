@@ -272,3 +272,93 @@ dialog.journal-dialog[open]:where(:not([data-closing]))::backdrop {
 .brand-logo-blend {
   mix-blend-mode: multiply;
 }
+
+/* -------------------------------------------------------------------------
+   Envelope & Unsaid Letter Animations (अनकहे ख़त)
+   Respects prefers-reduced-motion; compositor-friendly transform & opacity.
+   ------------------------------------------------------------------------- */
+.envelope-flap {
+  clip-path: polygon(0 0, 50% 62%, 100% 0);
+  transform-origin: top center;
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.envelope-card:hover .envelope-flap,
+.envelope-card:focus-within .envelope-flap {
+  @media (prefers-reduced-motion: no-preference) {
+    transform: perspective(600px) rotateX(18deg);
+  }
+}
+
+.envelope-letter-sheet {
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.envelope-card:hover .envelope-letter-sheet,
+.envelope-card:focus-within .envelope-letter-sheet {
+  @media (prefers-reduced-motion: no-preference) {
+    transform: translateY(-6px);
+  }
+}
+
+/* Subtle diagonal airmail paper edge accent */
+.letter-paper-edge {
+  background-image: linear-gradient(
+    90deg,
+    rgba(201, 106, 27, 0.22) 0 18px,
+    transparent 18px 28px,
+    rgba(46, 121, 124, 0.22) 28px 46px,
+    transparent 46px 56px
+  );
+  background-size: 56px 3px;
+  background-repeat: repeat-x;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .letter-slide-out {
+    animation: letterSlideOut 0.58s cubic-bezier(0.18, 0.9, 0.25, 1) both;
+  }
+
+  .flap-open-reveal {
+    animation: flapOpenReveal 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .sparkle-burst-dot {
+    animation: sparkleBurst 0.95s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+}
+
+@keyframes letterSlideOut {
+  from {
+    opacity: 0;
+    transform: translateY(28px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes flapOpenReveal {
+  0% {
+    transform: perspective(700px) rotateX(0deg);
+  }
+  100% {
+    transform: perspective(700px) rotateX(-165deg);
+    opacity: 0.25;
+  }
+}
+
+@keyframes sparkleBurst {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.4) rotate(0deg);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--bx, 0px), var(--by, -40px)) scale(1) rotate(var(--br, 140deg));
+  }
+}

@@ -5,27 +5,45 @@ import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { HeroSection } from './components/HeroSection';
 import { JournalComposer } from './components/JournalComposer';
+import { LetterComposer } from './components/LetterComposer';
+import { LetterEnvelopeDialog } from './components/LetterEnvelopeDialog';
 import { MemoryDetailDialog } from './components/MemoryDetailDialog';
 import { MemoryGallery } from './components/MemoryGallery';
-import { ApiError, fetchEntries } from './lib/api';
-import type { MemoryEntry } from './types/memory';
+import { UnsaidLettersSection } from './components/UnsaidLettersSection';
+import { ApiError, fetchEntries, fetchLetters } from './lib/api';
+import type { MemoryEntry, UnsaidLetter } from './types/memory';
 
 export function App() {
-  const [activeView, setActiveView] = useState<'home' | 'write'>('home');
+  const [activeView, setActiveView] = useState<'home' | 'write' | 'letters'>('home');
+
+  // Memory diary state
   const [entries, setEntries] = useState<MemoryEntry[]>([]);
   const [totalEntries, setTotalEntries] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedEntry, setSelectedEntry] = useState<MemoryEntry | null>(null);
+
+  // Unsaid Letters (अनकहे ख़त) state
+  const [letters, setLetters] = useState<UnsaidLetter[]>([]);
+  const [totalLetters, setTotalLetters] = useState(0);
+  const [letterSearchQuery, setLetterSearchQuery] = useState('');
+  const [lettersLoading, setLettersLoading] = useState(true);
+  const [lettersError, setLettersError] = useState<string | null>(null);
+  const [selectedLetter, setSelectedLetter] = useState<{
+    letter: UnsaidLetter;
+    isFirstOpen: boolean;
+  } | null>(null);
+
   const [curatorOpen, setCuratorOpen] = useState(false);
 
-  const abortRef = useRef<AbortController | null>(null);
+  const abortEntriesRef = useRef<AbortController | null>(null);
+  const abortLettersRef = useRef<AbortController | null>(null);
 
   const loadMemories = useCallback(async (query: string) => {
-    abortRef.current?.abort();
+    abortEntriesRef.current?.abort();
     const controller = new AbortController();
-    abortRef.current = controller;
+    abortEntriesRef.current = controller;
 
     setLoadError(null);
     setIsLoading(true);
@@ -51,19 +69,55 @@ export function App() {
     }
   }, []);
 
-  // Debounce search queries cleanly
+  const loadLetters = useCallback(async (recipient: string) => {
+    abortLettersRef.current?.abort();
+    const controller = new AbortController();
+    abortLettersRef.current = controller;
+
+    setLettersError(null);
+    setLettersLoading(true);
+    try {
+      const data = await fetchLetters(recipient, controller.signal);
+      if (!controller.signal.aborted) {
+        setLetters(data.letters);
+        setTotalLetters(data.total);
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (!controller.signal.aborted) {
+        setLettersError(
+          err instanceof ApiError
+            ? err.message
+            : 'Please check your connection and try again.'
+        );
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setLettersLoading(false);
+      }
+    }
+  }, []);
+
+  // Debounce memory search
   useEffect(() => {
     const timer = window.setTimeout(() => {
       void loadMemories(searchQuery);
     }, searchQuery.trim() ? 220 : 0);
-
     return () => window.clearTimeout(timer);
   }, [searchQuery, loadMemories]);
 
-  const scrollToGallery = () => {
+  // Debounce recipient letter search
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadLetters(letterSearchQuery);
+    }, letterSearchQuery.trim() ? 220 : 0);
+    return () => window.clearTimeout(timer);
+  }, [letterSearchQuery, loadLetters]);
+
+  const scrollToSection = (id: string) => {
     window.setTimeout(() => {
-      document.getElementById('our-memories')?.scrollIntoView({ behavior: 'smooth' });
-    }, 60);
+      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+    }, 90);
   };
 
   const handleGoHome = () => {
@@ -76,15 +130,27 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleWriteLetter = () => {
+    setActiveView('letters');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleExploreMemories = () => {
     if (activeView !== 'home') {
       setActiveView('home');
-      window.setTimeout(() => {
-        document.getElementById('our-memories')?.scrollIntoView({ behavior: 'smooth' });
-      }, 120);
+      scrollToSection('our-memories');
       return;
     }
-    scrollToGallery();
+    scrollToSection('our-memories');
+  };
+
+  const handleExploreLetters = () => {
+    if (activeView !== 'home') {
+      setActiveView('home');
+      scrollToSection('unsaid-letters');
+      return;
+    }
+    scrollToSection('unsaid-letters');
   };
 
   const handleEntryCreated = () => {
@@ -108,6 +174,7 @@ export function App() {
         activeView={activeView}
         onGoHome={handleGoHome}
         onExploreMemories={handleExploreMemories}
+        onExploreLetters={handleExploreLetters}
         onStartWriting={handleStartWriting}
       />
 
@@ -118,6 +185,8 @@ export function App() {
             onExploreMemories={handleExploreMemories}
             onBackHome={handleGoHome}
           />
+        ) : activeView === 'letters' ? (
+          <LetterComposer onBackToLetters={handleExploreLetters} />
         ) : (
           <>
             <HeroSection
@@ -138,6 +207,20 @@ export function App() {
               onStartWriting={handleStartWriting}
             />
 
+            <UnsaidLettersSection
+              letters={letters}
+              totalLetters={totalLetters}
+              searchQuery={letterSearchQuery}
+              onSearchChange={setLetterSearchQuery}
+              isLoading={lettersLoading}
+              error={lettersError}
+              onRetry={() => void loadLetters(letterSearchQuery)}
+              onWriteLetter={handleWriteLetter}
+              onOpenLetter={(letter, isFirstOpen) =>
+                setSelectedLetter({ letter, isFirstOpen })
+              }
+            />
+
             <CelebrationSection />
           </>
         )}
@@ -150,10 +233,17 @@ export function App() {
         onClose={() => setSelectedEntry(null)}
       />
 
+      <LetterEnvelopeDialog
+        letter={selectedLetter?.letter ?? null}
+        isFirstOpen={selectedLetter?.isFirstOpen ?? false}
+        onClose={() => setSelectedLetter(null)}
+      />
+
       <CuratorDialog
         open={curatorOpen}
         onClose={() => setCuratorOpen(false)}
         onEntriesChanged={() => void loadMemories(searchQuery)}
+        onLettersChanged={() => void loadLetters(letterSearchQuery)}
       />
     </div>
   );

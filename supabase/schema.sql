@@ -35,3 +35,43 @@ create policy "Public can submit new memory entries"
 
 -- Storage bucket note:
 -- Create a bucket named `memory-photos` (public read, max 5 MB, allowed MIME types: image/jpeg, image/png, image/webp).
+
+-- =============================================================================
+-- Separate table for anonymous letters: अनकहे ख़त (The Unsaid Letters)
+-- Intentionally stores NO sender name, email, phone, IP, or identifying metadata.
+-- =============================================================================
+
+create table if not exists public.unsaid_letters (
+  id uuid primary key default gen_random_uuid(),
+  recipient_type text not null default 'person'
+    check (recipient_type in ('person', 'team', 'community')),
+  recipient_name text not null check (char_length(btrim(recipient_name)) between 2 and 80),
+  recipient_normalized text not null,
+  content text not null check (char_length(btrim(content)) between 15 and 3000),
+  submission_token text unique,
+  moderation_status text not null default 'pending'
+    check (moderation_status in ('pending', 'approved', 'hidden')),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_unsaid_letters_status_created
+  on public.unsaid_letters (moderation_status, created_at desc);
+
+create index if not exists idx_unsaid_letters_recipient_norm
+  on public.unsaid_letters (moderation_status, recipient_normalized);
+
+alter table public.unsaid_letters enable row level security;
+
+-- Public visitors can read only approved letters
+create policy "Public can read approved unsaid letters"
+  on public.unsaid_letters
+  for select
+  to anon, authenticated
+  using (moderation_status = 'approved');
+
+-- Public visitors can submit new letters only as 'pending' for curator review
+create policy "Public can submit pending unsaid letters"
+  on public.unsaid_letters
+  for insert
+  to anon, authenticated
+  with check (moderation_status = 'pending');

@@ -1,4 +1,13 @@
-import type { AdminMemoryEntry, MemoryEntry } from '../types/memory';
+import type {
+  AdminMemoryEntry,
+  AdminUnsaidLetter,
+  LetterCounts,
+  LetterModerationStatus,
+  LetterReceipt,
+  LetterRecipientType,
+  MemoryEntry,
+  UnsaidLetter,
+} from '../types/memory';
 
 export interface EntriesResponse {
   entries: MemoryEntry[];
@@ -155,4 +164,128 @@ export async function deleteAdminEntry(token: string, id: string): Promise<void>
     const data = await res.json().catch(() => ({}));
     throw new ApiError(data?.error || 'Could not delete this entry.', res.status);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Unsaid Letters (अनकहे ख़त) API
+// ---------------------------------------------------------------------------
+
+export interface LettersResponse {
+  letters: UnsaidLetter[];
+  total: number;
+  recipientQuery: string;
+  matchCount: number;
+}
+
+export async function fetchLetters(
+  recipient = '',
+  signal?: AbortSignal
+): Promise<LettersResponse> {
+  const params = new URLSearchParams();
+  if (recipient.trim()) {
+    params.set('recipient', recipient.trim());
+  }
+  const url = params.toString() ? `/api/letters?${params.toString()}` : '/api/letters';
+  const res = await fetch(url, { signal });
+  if (!res.ok) {
+    let message = 'Unable to open the letter box right now.';
+    try {
+      const data = await res.json();
+      if (data?.error) message = data.error;
+    } catch {
+      // ignore
+    }
+    throw new ApiError(message, res.status);
+  }
+  return res.json();
+}
+
+export async function createLetter(payload: {
+  recipientType: LetterRecipientType;
+  recipientName: string;
+  content: string;
+  submissionToken: string;
+  website: string;
+}): Promise<{ receipt: LetterReceipt; duplicate: boolean }> {
+  const res = await fetch('/api/letters', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const fieldErrors =
+      data?.fieldErrors && typeof data.fieldErrors === 'object'
+        ? (data.fieldErrors as Record<string, string>)
+        : undefined;
+    throw new ApiError(
+      data?.error || 'We could not send your letter right now. Please try again.',
+      res.status,
+      fieldErrors
+    );
+  }
+  return {
+    receipt: data.receipt as LetterReceipt,
+    duplicate: Boolean(data.duplicate),
+  };
+}
+
+export async function fetchAdminLetters(
+  token: string,
+  status = ''
+): Promise<{ letters: AdminUnsaidLetter[]; counts: LetterCounts }> {
+  const params = new URLSearchParams();
+  if (status) params.set('status', status);
+  const url = params.toString()
+    ? `/api/admin/letters?${params.toString()}`
+    : '/api/admin/letters';
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new ApiError(data?.error || 'Could not load letters for moderation.', res.status);
+  }
+  return {
+    letters: data.letters || [],
+    counts: data.counts || { pending: 0, approved: 0, hidden: 0, total: 0 },
+  };
+}
+
+export async function updateAdminLetterStatus(
+  token: string,
+  id: string,
+  status: LetterModerationStatus
+): Promise<{ letter: AdminUnsaidLetter; counts: LetterCounts }> {
+  const res = await fetch(`/api/admin/letters/${encodeURIComponent(id)}/status`, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ status }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new ApiError(data?.error || 'Could not update letter status.', res.status);
+  }
+  return {
+    letter: data.letter as AdminUnsaidLetter,
+    counts: data.counts as LetterCounts,
+  };
+}
+
+export async function deleteAdminLetter(
+  token: string,
+  id: string
+): Promise<{ counts: LetterCounts }> {
+  const res = await fetch(`/api/admin/letters/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new ApiError(data?.error || 'Could not delete this letter.', res.status);
+  }
+  return { counts: data.counts as LetterCounts };
 }

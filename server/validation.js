@@ -7,6 +7,10 @@ export const LIMITS = {
   RESOLUTION_MAX: 1500,
   MAX_PHOTOS: 3,
   MAX_PHOTO_BYTES: 5 * 1024 * 1024, // 5 MB
+  RECIPIENT_MIN: 2,
+  RECIPIENT_MAX: 80,
+  LETTER_MIN: 15,
+  LETTER_MAX: 3000,
 };
 
 /**
@@ -103,4 +107,49 @@ export function isValidUuid(value) {
 
 export function isSafePhotoFilename(filename) {
   return typeof filename === 'string' && /^[0-9a-f-]{36}\.(jpg|png|webp)$/i.test(filename);
+}
+
+export function validateLetterPayload(body) {
+  const errors = {};
+
+  const allowedTypes = new Set(['person', 'team', 'community']);
+  const rawType = typeof body?.recipientType === 'string' ? body.recipientType.trim() : 'person';
+  const recipientType = allowedTypes.has(rawType) ? rawType : 'person';
+
+  const recipientName =
+    recipientType === 'community'
+      ? 'Vicharanashala'
+      : sanitizeText(body?.recipientName, { allowNewlines: false });
+  const content = sanitizeText(body?.content, { allowNewlines: true });
+  const rawToken = typeof body?.submissionToken === 'string' ? body.submissionToken.trim() : '';
+  const submissionToken = /^[a-zA-Z0-9_-]{8,100}$/.test(rawToken) ? rawToken : null;
+
+  if (recipientType !== 'community') {
+    if (recipientName.length < LIMITS.RECIPIENT_MIN) {
+      errors.recipientName =
+        recipientType === 'team'
+          ? `Please enter the team or group name (at least ${LIMITS.RECIPIENT_MIN} characters).`
+          : `Please tell us who this letter is for (at least ${LIMITS.RECIPIENT_MIN} characters).`;
+    } else if (recipientName.length > LIMITS.RECIPIENT_MAX) {
+      errors.recipientName = `Please keep the recipient name under ${LIMITS.RECIPIENT_MAX} characters.`;
+    }
+  }
+
+  if (content.length < LIMITS.LETTER_MIN) {
+    errors.content = `Write a little more in your letter (at least ${LIMITS.LETTER_MIN} characters).`;
+  } else if (content.length > LIMITS.LETTER_MAX) {
+    errors.content = `Please keep your letter within ${LIMITS.LETTER_MAX} characters.`;
+  }
+
+  return {
+    isValid: Object.keys(errors).length === 0,
+    errors,
+    data: {
+      recipientType,
+      recipientName,
+      recipientNormalized: recipientName.toLowerCase(),
+      content,
+      submissionToken,
+    },
+  };
 }

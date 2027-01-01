@@ -9,14 +9,23 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   UPLOADS_DIR,
+  countApprovedLetters,
   countPublicEntries,
   deleteEntryById,
+  deleteLetterById,
+  getAdminLetterCounts,
+  getApprovedLetterById,
   getEntryBySubmissionToken,
+  getLetterReceiptBySubmissionToken,
   getPublicEntryById,
   insertEntry,
+  insertUnsaidLetter,
   listAllEntriesForAdmin,
+  listApprovedLetters,
+  listLettersForAdmin,
   listPublicEntries,
   setEntryVisibility,
+  updateLetterModerationStatus,
 } from './db.js';
 import {
   LIMITS,
@@ -24,6 +33,7 @@ import {
   isSafePhotoFilename,
   isValidUuid,
   validateEntryPayload,
+  validateLetterPayload,
 } from './validation.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -97,10 +107,20 @@ const createEntryLimiter = rateLimit({
 
 const adminLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 40,
+  max: 60,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   message: { error: 'Too many curator requests. Please wait a few minutes and try again.' },
+});
+
+const createLetterLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: {
+    error: 'You have sent several letters in a short time. Please pause for a little while before writing another.',
+  },
 });
 
 // Configure multer to hold validated uploads in memory so we can inspect magic bytes before saving to disk
@@ -183,6 +203,7 @@ app.get('/api/health', (_req, res) => {
     ok: true,
     service: 'vi-sanchika',
     entryCount: countPublicEntries(),
+    letterCount: countApprovedLetters(),
     curatorEnabled: isAdminConfigured,
   });
 });
@@ -360,6 +381,160 @@ app.delete('/api/admin/entries/:id', adminLimiter, requireAdmin, (req, res) => {
   } catch (err) {
     console.error('Admin delete error:', err);
     return res.status(500).json({ error: 'Could not delete entry.' });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Anonymous Letters API (अनकहे ख़त)
+// Intentionally collects and returns zero sender-identifying metadata.
+// ---------------------------------------------------------------------------
+
+// Public: list ONLY approved letters, optionally filtered by recipient name (case-insensitive)
+app.get('/api/letters', (req, res) => {
+  try {
+    const recipient = typeof req.query.recipient === 'string' ? req.query.recipient.slice(0, 80) : '';
+    const letters = listApprovedLetters(recipient);
+    const total = countApprovedLetters();
+    const trimmedQuery = recipient.trim();
+    return res.json({
+      letters,
+      total,
+      recipientQuery: trimmedQuery,
+      matchCount: trimmedQuery ? letters.length : total,
+    });
+  } catch (err) {
+    console.error('Failed to list approved letters:', err);
+    return res.status(500).json({ error: 'Unable to open the letter box right now. Please try again.' });
+  }
+});
+
+// Public: fetch single approved letter
+app.get('/api/letters/:id', (req, res) => {
+  const { id } = req.params;
+  if (!isValidUuid(id)) {
+    return res.status(404).json({ error: 'Letter not found.' });
+  }
+  try {
+    const letter = getApprovedLetterById(id);
+    if (!letter) {
+      return res.status(404).json({ error: 'Letter not found.' });
+    }
+    return res.json({ letter });
+  } catch (err) {
+    console.error('Failed to load letter:', err);
+    return res.status(500).json({ error: 'Unable to open this letter right now.' });
+  }
+});
+
+// Public: submit a new anonymous letter (stored as 'pending' until curator review)
+app.post('/api/letters', createLetterLimiter, (req, res) => {
+  // Silent honeypot protection against automated spam
+  if (typeof req.body?.website === 'string' && req.body.website.trim().length > 0) {
+    return res.status(201).json({
+      receipt: {
+        id: crypto.randomUUID(),
+        recipientType: 'person',
+        recipientName: 'Someone special',
+        createdAt: new Date().toISOString(),
+      },
+      duplicate: false,
+    });
+  }
+
+  const validation = validateLetterPayload(req.body);
+  if (!validation.isValid) {
+    return res.status(400).json({
+      error: 'Please check the highlighted fields before sending your letter.',
+      fieldErrors: validation.errors,
+    });
+  }
+
+  const { recipientType, recipientName, recipientNormalized, content, submissionToken } =
+    validation.data;
+
+  // Idempotency check prevents accidental duplicate submissions
+  if (submissionToken) {
+    const existing = getLetterReceiptBySubmissionToken(submissionToken);
+    if (existing) {
+      return res.status(200).json({ receipt: existing, duplicate: true });
+    }
+  }
+
+  try {
+    const receipt = insertUnsaidLetter({
+      id: crypto.randomUUID(),
+      recipientType,
+      recipientName,
+      recipientNormalized,
+      content,
+      submissionToken,
+      createdAt: new Date().toISOString(),
+    });
+    return res.status(201).json({ receipt, duplicate: false });
+  } catch (err) {
+    if (String(err?.message || '').includes('UNIQUE constraint failed') && submissionToken) {
+      const existing = getLetterReceiptBySubmissionToken(submissionToken);
+      if (existing) {
+        return res.status(200).json({ receipt: existing, duplicate: true });
+      }
+    }
+    console.error('Failed to save anonymous letter:', err);
+    return res.status(500).json({ error: 'We could not save your letter right now. Please try again.' });
+  }
+});
+
+// Admin: list letters for moderation
+app.get('/api/admin/letters', adminLimiter, requireAdmin, (req, res) => {
+  try {
+    const status = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+    const letters = listLettersForAdmin(status);
+    const counts = getAdminLetterCounts();
+    return res.json({ letters, counts });
+  } catch (err) {
+    console.error('Admin letters list error:', err);
+    return res.status(500).json({ error: 'Unable to load letters for moderation.' });
+  }
+});
+
+// Admin: update letter moderation status ('pending' | 'approved' | 'hidden')
+app.patch('/api/admin/letters/:id/status', adminLimiter, requireAdmin, (req, res) => {
+  const { id } = req.params;
+  if (!isValidUuid(id)) {
+    return res.status(404).json({ error: 'Letter not found.' });
+  }
+  const status = typeof req.body?.status === 'string' ? req.body.status.trim() : '';
+  if (status !== 'pending' && status !== 'approved' && status !== 'hidden') {
+    return res.status(400).json({ error: 'Status must be pending, approved, or hidden.' });
+  }
+  try {
+    const updated = updateLetterModerationStatus(id, status);
+    if (!updated) {
+      return res.status(404).json({ error: 'Letter not found.' });
+    }
+    const counts = getAdminLetterCounts();
+    return res.json({ letter: updated, counts });
+  } catch (err) {
+    console.error('Admin letter status error:', err);
+    return res.status(500).json({ error: 'Could not update letter status.' });
+  }
+});
+
+// Admin: permanently delete a letter
+app.delete('/api/admin/letters/:id', adminLimiter, requireAdmin, (req, res) => {
+  const { id } = req.params;
+  if (!isValidUuid(id)) {
+    return res.status(404).json({ error: 'Letter not found.' });
+  }
+  try {
+    const deleted = deleteLetterById(id);
+    if (!deleted) {
+      return res.status(404).json({ error: 'Letter not found.' });
+    }
+    const counts = getAdminLetterCounts();
+    return res.json({ ok: true, id, counts });
+  } catch (err) {
+    console.error('Admin letter delete error:', err);
+    return res.status(500).json({ error: 'Could not delete letter.' });
   }
 });
 

@@ -39,7 +39,36 @@ db.exec(`
 
   CREATE INDEX IF NOT EXISTS idx_entries_name
     ON entries (name COLLATE NOCASE);
+
+  -- Separate table for anonymous letters (अनकहे ख़त).
+  -- Intentionally stores NO sender name, email, phone, IP, or user-agent.
+  CREATE TABLE IF NOT EXISTS unsaid_letters (
+    id TEXT PRIMARY KEY,
+    recipient_type TEXT NOT NULL DEFAULT 'person'
+      CHECK (recipient_type IN ('person', 'team', 'community')),
+    recipient_name TEXT NOT NULL,
+    recipient_normalized TEXT NOT NULL,
+    content TEXT NOT NULL,
+    submission_token TEXT UNIQUE,
+    moderation_status TEXT NOT NULL DEFAULT 'pending'
+      CHECK (moderation_status IN ('pending', 'approved', 'hidden')),
+    created_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_letters_status_created
+    ON unsaid_letters (moderation_status, created_at DESC);
+
+  CREATE INDEX IF NOT EXISTS idx_letters_recipient_norm
+    ON unsaid_letters (moderation_status, recipient_normalized);
 `);
+
+// Safe migration if unsaid_letters was created earlier without recipient_type
+const letterColumns = db.prepare('PRAGMA table_info(unsaid_letters)').all();
+if (!letterColumns.some((col) => col.name === 'recipient_type')) {
+  db.exec(
+    "ALTER TABLE unsaid_letters ADD COLUMN recipient_type TEXT NOT NULL DEFAULT 'person' CHECK (recipient_type IN ('person', 'team', 'community'))"
+  );
+}
 
 function parsePhotos(photosJson) {
   try {
@@ -181,4 +210,195 @@ export function deleteEntryById(id) {
     id: row.id,
     photos: parsePhotos(row.photos_json),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Anonymous Letters (अनकहे ख़त)
+// Intentionally stores zero sender-identifying metadata.
+// ---------------------------------------------------------------------------
+
+export function formatPublicLetter(row) {
+  return {
+    id: row.id,
+    recipientType: row.recipient_type || 'person',
+    recipientName: row.recipient_name,
+    content: row.content,
+    createdAt: row.created_at,
+  };
+}
+
+export function formatAdminLetter(row) {
+  return {
+    id: row.id,
+    recipientType: row.recipient_type || 'person',
+    recipientName: row.recipient_name,
+    content: row.content,
+    moderationStatus: row.moderation_status,
+    createdAt: row.created_at,
+  };
+}
+
+export function listApprovedLetters(recipientQuery = '') {
+  const normalized = String(recipientQuery || '')
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (normalized.length > 0) {
+    const escaped = normalized.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
+    const stmt = db.prepare(`
+      SELECT id, recipient_type, recipient_name, content, created_at
+      FROM unsaid_letters
+      WHERE moderation_status = 'approved'
+        AND recipient_normalized LIKE ? ESCAPE '\\'
+      ORDER BY created_at DESC
+    `);
+    return stmt.all(`%${escaped}%`).map(formatPublicLetter);
+  }
+
+  const stmt = db.prepare(`
+    SELECT id, recipient_type, recipient_name, content, created_at
+    FROM unsaid_letters
+    WHERE moderation_status = 'approved'
+    ORDER BY created_at DESC
+  `);
+  return stmt.all().map(formatPublicLetter);
+}
+
+export function countApprovedLetters() {
+  const row = db
+    .prepare("SELECT COUNT(*) AS total FROM unsaid_letters WHERE moderation_status = 'approved'")
+    .get();
+  return Number(row?.total ?? 0);
+}
+
+export function getApprovedLetterById(id) {
+  const row = db
+    .prepare(
+      `SELECT id, recipient_type, recipient_name, content, created_at
+       FROM unsaid_letters
+       WHERE id = ? AND moderation_status = 'approved'`
+    )
+    .get(id);
+  return row ? formatPublicLetter(row) : null;
+}
+
+export function getLetterReceiptBySubmissionToken(token) {
+  if (!token) return null;
+  const row = db
+    .prepare(
+      `SELECT id, recipient_type, recipient_name, created_at
+       FROM unsaid_letters
+       WHERE submission_token = ?`
+    )
+    .get(token);
+  if (!row) return null;
+  return {
+    id: row.id,
+    recipientType: row.recipient_type || 'person',
+    recipientName: row.recipient_name,
+    createdAt: row.created_at,
+  };
+}
+
+export function insertUnsaidLetter({
+  id,
+  recipientType,
+  recipientName,
+  recipientNormalized,
+  content,
+  submissionToken,
+  createdAt,
+}) {
+  const stmt = db.prepare(`
+    INSERT INTO unsaid_letters (
+      id,
+      recipient_type,
+      recipient_name,
+      recipient_normalized,
+      content,
+      submission_token,
+      moderation_status,
+      created_at
+    )
+    VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
+  `);
+  stmt.run(
+    id,
+    recipientType || 'person',
+    recipientName,
+    recipientNormalized,
+    content,
+    submissionToken || null,
+    createdAt
+  );
+  return {
+    id,
+    recipientType: recipientType || 'person',
+    recipientName,
+    createdAt,
+  };
+}
+
+export function listLettersForAdmin(statusFilter = '') {
+  const validStatuses = new Set(['pending', 'approved', 'hidden']);
+  if (validStatuses.has(statusFilter)) {
+    const stmt = db.prepare(`
+      SELECT id, recipient_type, recipient_name, content, moderation_status, created_at
+      FROM unsaid_letters
+      WHERE moderation_status = ?
+      ORDER BY created_at DESC
+    `);
+    return stmt.all(statusFilter).map(formatAdminLetter);
+  }
+  const stmt = db.prepare(`
+    SELECT id, recipient_type, recipient_name, content, moderation_status, created_at
+    FROM unsaid_letters
+    ORDER BY
+      CASE moderation_status
+        WHEN 'pending' THEN 0
+        WHEN 'approved' THEN 1
+        ELSE 2
+      END,
+      created_at DESC
+  `);
+  return stmt.all().map(formatAdminLetter);
+}
+
+export function getAdminLetterCounts() {
+  const rows = db
+    .prepare(
+      `SELECT moderation_status AS status, COUNT(*) AS count
+       FROM unsaid_letters
+       GROUP BY moderation_status`
+    )
+    .all();
+  const counts = { pending: 0, approved: 0, hidden: 0, total: 0 };
+  for (const row of rows) {
+    if (row.status === 'pending' || row.status === 'approved' || row.status === 'hidden') {
+      counts[row.status] = Number(row.count);
+      counts.total += Number(row.count);
+    }
+  }
+  return counts;
+}
+
+export function updateLetterModerationStatus(id, status) {
+  const stmt = db.prepare('UPDATE unsaid_letters SET moderation_status = ? WHERE id = ?');
+  const result = stmt.run(status, id);
+  if (result.changes === 0) return null;
+  const row = db
+    .prepare(
+      `SELECT id, recipient_type, recipient_name, content, moderation_status, created_at
+       FROM unsaid_letters
+       WHERE id = ?`
+    )
+    .get(id);
+  return row ? formatAdminLetter(row) : null;
+}
+
+export function deleteLetterById(id) {
+  const result = db.prepare('DELETE FROM unsaid_letters WHERE id = ?').run(id);
+  return result.changes > 0;
 }

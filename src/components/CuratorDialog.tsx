@@ -1,26 +1,60 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Eye, EyeOff, Loader2, LogOut, Trash2, X } from 'lucide-react';
+import {
+  AlertCircle,
+  Check,
+  Eye,
+  EyeOff,
+  Loader2,
+  LogOut,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   ApiError,
   deleteAdminEntry,
+  deleteAdminLetter,
   fetchAdminEntries,
+  fetchAdminLetters,
   toggleEntryVisibility,
+  updateAdminLetterStatus,
 } from '../lib/api';
 import { formatEntryDate } from '../lib/date';
-import type { AdminMemoryEntry } from '../types/memory';
+import type {
+  AdminMemoryEntry,
+  AdminUnsaidLetter,
+  LetterCounts,
+  LetterModerationStatus,
+} from '../types/memory';
 import { closeDialogGracefully, isPointerOutsideDialog } from './dialogUtils';
 
 interface CuratorDialogProps {
   open: boolean;
   onClose: () => void;
   onEntriesChanged: () => void;
+  onLettersChanged: () => void;
 }
 
-export function CuratorDialog({ open, onClose, onEntriesChanged }: CuratorDialogProps) {
+export function CuratorDialog({
+  open,
+  onClose,
+  onEntriesChanged,
+  onLettersChanged,
+}: CuratorDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [token, setToken] = useState('');
   const [activeToken, setActiveToken] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'entries' | 'letters'>('entries');
+
   const [entries, setEntries] = useState<AdminMemoryEntry[]>([]);
+  const [letters, setLetters] = useState<AdminUnsaidLetter[]>([]);
+  const [letterCounts, setLetterCounts] = useState<LetterCounts>({
+    pending: 0,
+    approved: 0,
+    hidden: 0,
+    total: 0,
+  });
+  const [letterFilter, setLetterFilter] = useState<'' | LetterModerationStatus>('');
+
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -79,6 +113,12 @@ export function CuratorDialog({ open, onClose, onEntriesChanged }: CuratorDialog
     };
   }, [onClose]);
 
+  const loadLettersForCurator = async (authToken: string, filter: '' | LetterModerationStatus) => {
+    const res = await fetchAdminLetters(authToken, filter);
+    setLetters(res.letters);
+    setLetterCounts(res.counts);
+  };
+
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token.trim()) {
@@ -88,9 +128,18 @@ export function CuratorDialog({ open, onClose, onEntriesChanged }: CuratorDialog
     setError(null);
     setIsLoading(true);
     try {
-      const list = await fetchAdminEntries(token.trim());
-      setActiveToken(token.trim());
-      setEntries(list);
+      const cleanToken = token.trim();
+      const [entryList, letterData] = await Promise.all([
+        fetchAdminEntries(cleanToken),
+        fetchAdminLetters(cleanToken, letterFilter),
+      ]);
+      setActiveToken(cleanToken);
+      setEntries(entryList);
+      setLetters(letterData.letters);
+      setLetterCounts(letterData.counts);
+      if (letterData.counts.pending > 0) {
+        setActiveTab('letters');
+      }
       setToken('');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to verify curator access.');
@@ -99,9 +148,25 @@ export function CuratorDialog({ open, onClose, onEntriesChanged }: CuratorDialog
     }
   };
 
+  const handleFilterChange = async (nextFilter: '' | LetterModerationStatus) => {
+    setLetterFilter(nextFilter);
+    setConfirmDeleteId(null);
+    if (!activeToken) return;
+    setIsLoading(true);
+    setError(null);
+    try {
+      await loadLettersForCurator(activeToken, nextFilter);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not load letters.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const handleSignOut = () => {
     setActiveToken(null);
     setEntries([]);
+    setLetters([]);
     setConfirmDeleteId(null);
     setError(null);
   };
@@ -121,7 +186,7 @@ export function CuratorDialog({ open, onClose, onEntriesChanged }: CuratorDialog
     }
   };
 
-  const handleDelete = async (id: string) => {
+  const handleDeleteEntry = async (id: string) => {
     if (!activeToken) return;
     setBusyId(id);
     setError(null);
@@ -132,6 +197,44 @@ export function CuratorDialog({ open, onClose, onEntriesChanged }: CuratorDialog
       onEntriesChanged();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not delete entry.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleLetterStatus = async (id: string, status: LetterModerationStatus) => {
+    if (!activeToken) return;
+    setBusyId(id);
+    setError(null);
+    try {
+      const { letter, counts } = await updateAdminLetterStatus(activeToken, id, status);
+      setLetterCounts(counts);
+      setLetters((prev) => {
+        if (letterFilter && letter.moderationStatus !== letterFilter) {
+          return prev.filter((l) => l.id !== id);
+        }
+        return prev.map((l) => (l.id === id ? letter : l));
+      });
+      onLettersChanged();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not update letter status.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteLetter = async (id: string) => {
+    if (!activeToken) return;
+    setBusyId(id);
+    setError(null);
+    try {
+      const { counts } = await deleteAdminLetter(activeToken, id);
+      setLetterCounts(counts);
+      setLetters((prev) => prev.filter((l) => l.id !== id));
+      setConfirmDeleteId(null);
+      onLettersChanged();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not delete letter.');
     } finally {
       setBusyId(null);
     }
@@ -176,6 +279,45 @@ export function CuratorDialog({ open, onClose, onEntriesChanged }: CuratorDialog
           </div>
         </div>
 
+        {/* Tab switcher when signed in */}
+        {activeToken && (
+          <div className="flex items-center gap-2 border-b border-rule/80 bg-cream/40 px-6 pt-3 sm:px-8">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('entries');
+                setConfirmDeleteId(null);
+              }}
+              className={`cursor-pointer border-b-2 px-3 pb-3 text-sm font-medium transition-colors ${
+                activeTab === 'entries'
+                  ? 'border-saffron text-ink'
+                  : 'border-transparent text-sepia hover:text-ink'
+              }`}
+            >
+              Memory Pages ({entries.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('letters');
+                setConfirmDeleteId(null);
+              }}
+              className={`inline-flex cursor-pointer items-center gap-2 border-b-2 px-3 pb-3 text-sm font-medium transition-colors ${
+                activeTab === 'letters'
+                  ? 'border-teal text-ink'
+                  : 'border-transparent text-sepia hover:text-ink'
+              }`}
+            >
+              <span>Unsaid Letters ({letterCounts.total})</span>
+              {letterCounts.pending > 0 && (
+                <span className="rounded-full bg-saffron px-2 py-0.5 text-[10px] font-semibold text-paper">
+                  {letterCounts.pending} pending
+                </span>
+              )}
+            </button>
+          </div>
+        )}
+
         <div className="overflow-y-auto px-6 py-6 sm:px-8">
           {error && (
             <p
@@ -192,7 +334,7 @@ export function CuratorDialog({ open, onClose, onEntriesChanged }: CuratorDialog
               <p className="text-sm leading-relaxed text-sepia">
                 Only project administrators with the server&rsquo;s{' '}
                 <code className="rounded bg-parchment px-1.5 py-0.5 text-xs">ADMIN_TOKEN</code>{' '}
-                can hide or remove entries. Visitors never need to sign in.
+                can review, approve, hide, or remove memories and anonymous letters.
               </p>
               <div>
                 <label
@@ -220,103 +362,236 @@ export function CuratorDialog({ open, onClose, onEntriesChanged }: CuratorDialog
                 <span>Open Curator Desk</span>
               </button>
             </form>
-          ) : entries.length === 0 ? (
-            <p className="py-10 text-center text-sm text-sepia">
-              No memory entries have been submitted yet.
-            </p>
-          ) : (
-            <div className="space-y-4">
-              <p className="text-xs text-sepia-light">
-                {entries.length} total {entries.length === 1 ? 'entry' : 'entries'}
+          ) : activeTab === 'entries' ? (
+            entries.length === 0 ? (
+              <p className="py-10 text-center text-sm text-sepia">
+                No memory entries have been submitted yet.
               </p>
-              {entries.map((entry) => {
-                const isBusy = busyId === entry.id;
-                const confirming = confirmDeleteId === entry.id;
+            ) : (
+              <div className="space-y-4">
+                {entries.map((entry) => {
+                  const isBusy = busyId === entry.id;
+                  const confirming = confirmDeleteId === entry.id;
 
-                return (
-                  <div
-                    key={entry.id}
-                    className={`rounded-2xl border p-4 sm:p-5 ${
-                      entry.isHidden
-                        ? 'border-rule bg-parchment/60 opacity-80'
-                        : 'border-rule bg-cream/40'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h2 className="font-serif text-lg text-ink">{entry.name}</h2>
-                          {entry.isHidden && (
-                            <span className="rounded-full bg-rule px-2 py-0.5 text-[11px] font-medium text-sepia">
-                              Hidden
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-sepia-light">
-                          {formatEntryDate(entry.createdAt)} &middot; {entry.photos.length}{' '}
-                          {entry.photos.length === 1 ? 'photo' : 'photos'}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => void handleToggleVisibility(entry)}
-                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-rule-strong bg-paper px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-teal hover:text-teal-deep disabled:opacity-50"
-                        >
-                          {entry.isHidden ? (
-                            <>
-                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Show</span>
-                            </>
-                          ) : (
-                            <>
-                              <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Hide</span>
-                            </>
-                          )}
-                        </button>
-
-                        {confirming ? (
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => void handleDelete(entry.id)}
-                              className="cursor-pointer rounded-full bg-danger px-3 py-1.5 text-xs font-medium text-paper hover:opacity-90 disabled:opacity-50"
-                            >
-                              Delete
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => setConfirmDeleteId(null)}
-                              className="cursor-pointer rounded-full border border-rule bg-paper px-3 py-1.5 text-xs font-medium text-sepia hover:text-ink"
-                            >
-                              Cancel
-                            </button>
+                  return (
+                    <div
+                      key={entry.id}
+                      className={`rounded-2xl border p-4 sm:p-5 ${
+                        entry.isHidden
+                          ? 'border-rule bg-parchment/60 opacity-80'
+                          : 'border-rule bg-cream/40'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h2 className="font-serif text-lg text-ink">{entry.name}</h2>
+                            {entry.isHidden && (
+                              <span className="rounded-full bg-rule px-2 py-0.5 text-[11px] font-medium text-sepia">
+                                Hidden
+                              </span>
+                            )}
                           </div>
-                        ) : (
+                          <p className="text-xs text-sepia-light">
+                            {formatEntryDate(entry.createdAt)} &middot; {entry.photos.length}{' '}
+                            {entry.photos.length === 1 ? 'photo' : 'photos'}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-2">
                           <button
                             type="button"
                             disabled={isBusy}
-                            onClick={() => setConfirmDeleteId(entry.id)}
-                            aria-label={`Delete entry by ${entry.name}`}
-                            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-rule bg-paper text-sepia transition-colors hover:border-danger/40 hover:bg-danger-soft hover:text-danger disabled:opacity-50"
+                            onClick={() => void handleToggleVisibility(entry)}
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-rule-strong bg-paper px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-teal hover:text-teal-deep disabled:opacity-50"
                           >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            {entry.isHidden ? (
+                              <>
+                                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Show</span>
+                              </>
+                            ) : (
+                              <>
+                                <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Hide</span>
+                              </>
+                            )}
                           </button>
-                        )}
-                      </div>
-                    </div>
 
-                    <p className="mt-3 line-clamp-2 font-serif text-sm text-sepia">
-                      {entry.memory2026}
-                    </p>
-                  </div>
-                );
-              })}
+                          {confirming ? (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleDeleteEntry(entry.id)}
+                                className="cursor-pointer rounded-full bg-danger px-3 py-1.5 text-xs font-medium text-paper hover:opacity-90 disabled:opacity-50"
+                              >
+                                Delete
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="cursor-pointer rounded-full border border-rule bg-paper px-3 py-1.5 text-xs font-medium text-sepia hover:text-ink"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setConfirmDeleteId(entry.id)}
+                              aria-label={`Delete entry by ${entry.name}`}
+                              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-rule bg-paper text-sepia transition-colors hover:border-danger/40 hover:bg-danger-soft hover:text-danger disabled:opacity-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <p className="mt-3 line-clamp-2 font-serif text-sm text-sepia">
+                        {entry.memory2026}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            )
+          ) : (
+            <div className="space-y-4">
+              {/* Filter chips */}
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { label: `All (${letterCounts.total})`, value: '' },
+                    { label: `Pending (${letterCounts.pending})`, value: 'pending' },
+                    { label: `Approved (${letterCounts.approved})`, value: 'approved' },
+                    { label: `Hidden (${letterCounts.hidden})`, value: 'hidden' },
+                  ] as const
+                ).map((chip) => (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    onClick={() => void handleFilterChange(chip.value)}
+                    className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                      letterFilter === chip.value
+                        ? 'bg-teal text-paper'
+                        : 'border border-rule bg-cream text-sepia hover:border-teal/50'
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+
+              {isLoading ? (
+                <div className="flex items-center justify-center py-10 text-sepia">
+                  <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+                </div>
+              ) : letters.length === 0 ? (
+                <p className="py-10 text-center text-sm text-sepia">
+                  No letters in this view yet.
+                </p>
+              ) : (
+                letters.map((letter) => {
+                  const isBusy = busyId === letter.id;
+                  const confirming = confirmDeleteId === letter.id;
+                  const statusColor =
+                    letter.moderationStatus === 'approved'
+                      ? 'bg-teal-soft text-teal-deep'
+                      : letter.moderationStatus === 'pending'
+                        ? 'bg-saffron-soft text-saffron-deep'
+                        : 'bg-rule text-sepia';
+
+                  return (
+                    <div
+                      key={letter.id}
+                      className="rounded-2xl border border-rule bg-cream/40 p-4 sm:p-5"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="font-serif text-lg text-ink">
+                              For {letter.recipientName}
+                            </h2>
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${statusColor}`}>
+                              {letter.moderationStatus}
+                            </span>
+                            <span className="rounded-full bg-paper px-2 py-0.5 text-[10px] text-sepia-light">
+                              {letter.recipientType}
+                            </span>
+                          </div>
+                          <p className="text-xs text-sepia-light">
+                            {formatEntryDate(letter.createdAt)} &middot; Anonymous author
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {letter.moderationStatus !== 'approved' && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleLetterStatus(letter.id, 'approved')}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-teal px-3 py-1.5 text-xs font-medium text-paper hover:bg-teal-deep disabled:opacity-50"
+                            >
+                              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Approve</span>
+                            </button>
+                          )}
+                          {letter.moderationStatus !== 'hidden' && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleLetterStatus(letter.id, 'hidden')}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-rule-strong bg-paper px-3 py-1.5 text-xs font-medium text-ink hover:border-sepia disabled:opacity-50"
+                            >
+                              <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Hide</span>
+                            </button>
+                          )}
+
+                          {confirming ? (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleDeleteLetter(letter.id)}
+                                className="cursor-pointer rounded-full bg-danger px-3 py-1.5 text-xs font-medium text-paper hover:opacity-90 disabled:opacity-50"
+                              >
+                                Delete
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="cursor-pointer rounded-full border border-rule bg-paper px-3 py-1.5 text-xs font-medium text-sepia hover:text-ink"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setConfirmDeleteId(letter.id)}
+                              aria-label={`Delete letter for ${letter.recipientName}`}
+                              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-rule bg-paper text-sepia transition-colors hover:border-danger/40 hover:bg-danger-soft hover:text-danger disabled:opacity-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <p className="mt-3 whitespace-pre-wrap font-serif text-sm leading-relaxed text-sepia">
+                        {letter.content}
+                      </p>
+                    </div>
+                  );
+                })
+              )}
             </div>
           )}
         </div>

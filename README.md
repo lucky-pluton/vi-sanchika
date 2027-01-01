@@ -19,9 +19,10 @@ VI-Sanchika is a collective digital diary and memory archive for the Vicharanash
   4. Optional photographs (*up to 3 JPG, PNG, or WEBP images with drag-and-drop, preview, replace/remove, and live upload progress*)
   5. Full journal-page preview & submit with duplicate-submission protection and draft preservation
 - **Shared Scrapbook Gallery** — Responsive masonry-inspired journal cards, newest-first ordering, live search by contributor name, photograph-focused layouts, full-page modal reader with image carousel, and a warm empty state.
+- **अनकहे ख़त (The Unsaid Letters)** — Optional anonymous letter-writing experience with three letter categories (*To Someone Special*, *To a Team*, *To Vicharanashala*), a separate `unsaid_letters` table that stores zero sender-identifying metadata, moderation-before-publish workflow, case-insensitive recipient discovery (*"Someone has something to tell you..."* / *"{N} letters are waiting for you."*), and animated envelope-opening letters with a gentle first-time open sparkle burst.
 - **New Year 2027 Celebration** — Refined paper-confetti/ribbon animation in brand tones, respecting `prefers-reduced-motion`.
 - **Real Persistence & Image Storage** — Built-in Node.js SQLite (`node:sqlite`) database and validated filesystem photo storage (`/uploads`).
-- **Curator Moderation** — Unobtrusive *Curator* link in the footer for project administrators authenticated via `ADMIN_TOKEN` to hide, restore, or permanently delete entries (and clean up uploaded photo files).
+- **Curator Moderation** — Unobtrusive *Curator* link in the footer for project administrators authenticated via `ADMIN_TOKEN` to review, approve, hide, or permanently delete memory pages and anonymous letters.
 
 ---
 
