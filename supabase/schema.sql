@@ -69,9 +69,9 @@ create policy "Public can read approved unsaid letters"
   to anon, authenticated
   using (moderation_status = 'approved');
 
--- Public visitors can submit new letters only as 'pending' for curator review
-create policy "Public can submit pending unsaid letters"
+-- Public visitors can submit letters published immediately as 'approved' (moderated post-publish by curator)
+create policy "Public can submit approved unsaid letters"
   on public.unsaid_letters
   for insert
   to anon, authenticated
-  with check (moderation_status = 'pending');
+  with check (moderation_status = 'approved');

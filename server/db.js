@@ -322,7 +322,7 @@ export function insertUnsaidLetter({
       moderation_status,
       created_at
     )
-    VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
+    VALUES (?, ?, ?, ?, ?, ?, 'approved', ?)
   `);
   stmt.run(
     id,

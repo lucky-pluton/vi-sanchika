@@ -202,7 +202,13 @@ export function App() {
         )}
 
         {activeView === 'write-letter' && (
-          <LetterComposer onBackToLetters={() => goTo('letters')} />
+          <LetterComposer
+            onBackToLetters={() => goTo('letters')}
+            onLetterSent={() => {
+              setLetterSearchQuery('');
+              void loadLetters('');
+            }}
+          />
         )}
 
         {activeView === 'celebrate' && <CelebrationSection />}

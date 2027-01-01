@@ -39,9 +39,10 @@ const LETTER_TYPES: Array<{
 
 interface LetterComposerProps {
   onBackToLetters: () => void;
+  onLetterSent?: () => void;
 }
 
-export function LetterComposer({ onBackToLetters }: LetterComposerProps) {
+export function LetterComposer({ onBackToLetters, onLetterSent }: LetterComposerProps) {
   const initialDraft = useRef(loadLetterDraft());
   const [step, setStep] = useState<1 | 2>(1);
   const [recipientType, setRecipientType] = useState<LetterRecipientType>(
@@ -100,6 +101,7 @@ export function LetterComposer({ onBackToLetters }: LetterComposerProps) {
       });
       clearLetterDraft();
       setReceipt(result.receipt);
+      onLetterSent?.();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not send right now.');
     } finally {
@@ -129,7 +131,7 @@ export function LetterComposer({ onBackToLetters }: LetterComposerProps) {
             Sent for {receipt.recipientName}.
           </h1>
           <p className="mt-2 text-sm text-sepia-light">
-            Reviewed briefly before appearing. Always anonymous.
+            Now live for everyone to read. Always anonymous.
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <button

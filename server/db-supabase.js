@@ -299,7 +299,7 @@ export async function insertUnsaidLetter({
     recipient_normalized: recipientNormalized,
     content,
     submission_token: submissionToken || null,
-    moderation_status: 'pending',
+    moderation_status: 'approved',
     created_at: createdAt,
   });
   if (error) throw error;

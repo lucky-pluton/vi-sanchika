@@ -330,7 +330,7 @@ export async function insertUnsaidLetter({
   await ensureSchema();
   await getPool().query(
     `INSERT INTO unsaid_letters (id, recipient_type, recipient_name, recipient_normalized, content, submission_token, moderation_status, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7)`,
+     VALUES ($1, $2, $3, $4, $5, $6, 'approved', $7)`,
     [
       id,
       recipientType || 'person',
