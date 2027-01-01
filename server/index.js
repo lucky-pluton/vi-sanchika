@@ -7,26 +7,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  UPLOADS_DIR,
-  countApprovedLetters,
-  countPublicEntries,
-  deleteEntryById,
-  deleteLetterById,
-  getAdminLetterCounts,
-  getApprovedLetterById,
-  getEntryBySubmissionToken,
-  getLetterReceiptBySubmissionToken,
-  getPublicEntryById,
-  insertEntry,
-  insertUnsaidLetter,
-  listAllEntriesForAdmin,
-  listApprovedLetters,
-  listLettersForAdmin,
-  listPublicEntries,
-  setEntryVisibility,
-  updateLetterModerationStatus,
-} from './db.js';
+import { UPLOADS_DIR, isBlobConfigured, removePhotos, savePhoto } from './storage.js';
+import { DatabaseNotConfiguredError, getActiveDbMode, getStore } from './store.js';
 import {
   LIMITS,
   detectImageType,
@@ -49,14 +31,19 @@ const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
-// Security headers with fonts & local images allowed
+// Security headers with Google Fonts & Vercel Blob CDN images allowed
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: 'same-origin' },
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        imgSrc: ["'self'", 'data:', 'blob:'],
+        imgSrc: [
+          "'self'",
+          'data:',
+          'blob:',
+          'https://*.public.blob.vercel-storage.com',
+        ],
         styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
         fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
         scriptSrc: ["'self'"],
@@ -69,10 +56,9 @@ app.use(
   })
 );
 
-// Parse JSON for small API endpoints (admin visibility toggle, etc.)
 app.use(express.json({ limit: '64kb' }));
 
-// CORS allowlist (same-origin by default; configure ALLOWED_ORIGINS if hosting frontend separately)
+// CORS allowlist (same-origin by default)
 const allowedOrigins = (process.env.ALLOWED_ORIGINS || '')
   .split(',')
   .map((o) => o.trim())
@@ -105,14 +91,6 @@ const createEntryLimiter = rateLimit({
   },
 });
 
-const adminLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 60,
-  standardHeaders: 'draft-8',
-  legacyHeaders: false,
-  message: { error: 'Too many curator requests. Please wait a few minutes and try again.' },
-});
-
 const createLetterLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 15,
@@ -123,13 +101,21 @@ const createLetterLimiter = rateLimit({
   },
 });
 
-// Configure multer to hold validated uploads in memory so we can inspect magic bytes before saving to disk
+const adminLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many curator requests. Please wait a few minutes and try again.' },
+});
+
+// Multer holds files in memory so we can inspect magic bytes before saving
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
     fileSize: LIMITS.MAX_PHOTO_BYTES,
     files: LIMITS.MAX_PHOTOS,
-    fieldSize: 16 * 1024, // 16 KB per text field
+    fieldSize: 16 * 1024,
     fields: 10,
   },
   fileFilter(_req, file, cb) {
@@ -141,19 +127,6 @@ const upload = multer({
   },
 });
 
-function cleanupSavedFiles(files) {
-  for (const file of files) {
-    try {
-      const target = path.join(UPLOADS_DIR, file.key);
-      if (fs.existsSync(target)) {
-        fs.unlinkSync(target);
-      }
-    } catch {
-      // Ignore cleanup errors
-    }
-  }
-}
-
 function timingSafeCompare(a, b) {
   const bufA = Buffer.from(a);
   const bufB = Buffer.from(b);
@@ -164,7 +137,7 @@ function timingSafeCompare(a, b) {
 function requireAdmin(req, res, next) {
   if (!isAdminConfigured) {
     return res.status(503).json({
-      error: 'Curator moderation is not enabled yet. Set a strong ADMIN_TOKEN in your server .env file to manage entries.',
+      error: 'Curator moderation is not enabled yet. Set a strong ADMIN_TOKEN in your environment variables to manage entries.',
     });
   }
 
@@ -182,7 +155,15 @@ function requireAdmin(req, res, next) {
   return next();
 }
 
-// Serve uploaded photos safely with strict filename check & nosniff
+function handleApiError(res, err, fallbackMessage) {
+  if (err instanceof DatabaseNotConfiguredError) {
+    return res.status(503).json({ error: err.message });
+  }
+  console.error(fallbackMessage, err);
+  return res.status(500).json({ error: fallbackMessage });
+}
+
+// Serve local uploaded photos safely when running outside Vercel Blob
 app.get('/uploads/:filename', (req, res) => {
   const { filename } = req.params;
   if (!isSafePhotoFilename(filename)) {
@@ -197,53 +178,79 @@ app.get('/uploads/:filename', (req, res) => {
   return res.sendFile(fullPath);
 });
 
-// Health & metadata check
-app.get('/api/health', (_req, res) => {
-  res.json({
-    ok: true,
-    service: 'vi-sanchika',
-    entryCount: countPublicEntries(),
-    letterCount: countApprovedLetters(),
-    curatorEnabled: isAdminConfigured,
-  });
-});
+// Health & storage diagnostics
+app.get('/api/health', async (_req, res) => {
+  const dbMode = getActiveDbMode();
+  const blobConfigured = isBlobConfigured();
 
-// Public: list entries (newest first, optional name search)
-app.get('/api/entries', (req, res) => {
+  if (dbMode === 'unconfigured') {
+    return res.status(503).json({
+      ok: false,
+      service: 'vi-sanchika',
+      dbMode,
+      blobConfigured,
+      curatorEnabled: isAdminConfigured,
+      error: 'Database is not connected yet. Attach Supabase or Neon Postgres in Vercel Storage.',
+    });
+  }
+
   try {
-    const query = typeof req.query.q === 'string' ? req.query.q.slice(0, 80) : '';
-    const entries = listPublicEntries(query);
+    const store = await getStore();
+    const [entryCount, letterCount] = await Promise.all([
+      store.countPublicEntries(),
+      store.countApprovedLetters(),
+    ]);
     return res.json({
-      entries,
-      total: countPublicEntries(),
+      ok: true,
+      service: 'vi-sanchika',
+      dbMode,
+      blobConfigured,
+      entryCount,
+      letterCount,
+      curatorEnabled: isAdminConfigured,
     });
   } catch (err) {
-    console.error('Failed to list entries:', err);
-    return res.status(500).json({ error: 'Unable to open the memory book right now. Please try again.' });
+    return handleApiError(res, err, 'Health check failed while querying the database.');
   }
 });
 
-// Public: fetch single entry
-app.get('/api/entries/:id', (req, res) => {
+// ---------------------------------------------------------------------------
+// Memory Entries API
+// ---------------------------------------------------------------------------
+
+app.get('/api/entries', async (req, res) => {
+  try {
+    const store = await getStore();
+    const query = typeof req.query.q === 'string' ? req.query.q.slice(0, 80) : '';
+    const [entries, total] = await Promise.all([
+      store.listPublicEntries(query),
+      store.countPublicEntries(),
+    ]);
+    return res.json({ entries, total });
+  } catch (err) {
+    return handleApiError(res, err, 'Unable to open the memory book right now. Please try again.');
+  }
+});
+
+app.get('/api/entries/:id', async (req, res) => {
   const { id } = req.params;
   if (!isValidUuid(id)) {
     return res.status(404).json({ error: 'Memory page not found.' });
   }
   try {
-    const entry = getPublicEntryById(id);
+    const store = await getStore();
+    const entry = await store.getPublicEntryById(id);
     if (!entry) {
       return res.status(404).json({ error: 'Memory page not found.' });
     }
     return res.json({ entry });
   } catch (err) {
-    console.error('Failed to read entry:', err);
-    return res.status(500).json({ error: 'Unable to load this memory page.' });
+    return handleApiError(res, err, 'Unable to load this memory page.');
   }
 });
 
-// Public: submit a new journal entry with up to 3 optional photographs
 app.post('/api/entries', createEntryLimiter, (req, res) => {
-  upload.array('photos', LIMITS.MAX_PHOTOS)(req, res, (uploadErr) => {
+  upload.array('photos', LIMITS.MAX_PHOTOS)(req, res, async (uploadErr) => {
     if (uploadErr) {
       if (uploadErr instanceof multer.MulterError) {
         if (uploadErr.code === 'LIMIT_FILE_SIZE') {
@@ -281,38 +288,38 @@ app.post('/api/entries', createEntryLimiter, (req, res) => {
     }
 
     const { name, memory2026, resolution2027, submissionToken } = validation.data;
-
-    // Idempotency check to prevent accidental duplicate submissions
-    if (submissionToken) {
-      const existing = getEntryBySubmissionToken(submissionToken);
-      if (existing) {
-        return res.status(200).json({ entry: existing, duplicate: true });
-      }
-    }
-
-    const files = Array.isArray(req.files) ? req.files : [];
     const savedPhotos = [];
 
     try {
+      const store = await getStore();
+
+      // Idempotency check to prevent accidental duplicate submissions
+      if (submissionToken) {
+        const existing = await store.getEntryBySubmissionToken(submissionToken);
+        if (existing) {
+          return res.status(200).json({ entry: existing, duplicate: true });
+        }
+      }
+
+      const files = Array.isArray(req.files) ? req.files : [];
       for (const file of files) {
         const detected = detectImageType(file.buffer);
         if (!detected) {
-          cleanupSavedFiles(savedPhotos);
+          await removePhotos(savedPhotos);
           return res.status(400).json({
             error: 'One of the uploaded files is not a valid JPG, PNG, or WEBP image.',
           });
         }
         const key = `${crypto.randomUUID()}${detected.ext}`;
-        const destPath = path.join(UPLOADS_DIR, key);
-        fs.writeFileSync(destPath, file.buffer, { flag: 'wx' });
-        savedPhotos.push({
+        const stored = await savePhoto({
           key,
-          url: `/uploads/${key}`,
+          buffer: file.buffer,
           mimeType: detected.mimeType,
         });
+        savedPhotos.push(stored);
       }
 
-      const entry = insertEntry({
+      const entry = await store.insertEntry({
         id: crypto.randomUUID(),
         name,
         memory2026,
@@ -324,63 +331,68 @@ app.post('/api/entries', createEntryLimiter, (req, res) => {
 
       return res.status(201).json({ entry, duplicate: false });
     } catch (err) {
-      cleanupSavedFiles(savedPhotos);
-      if (String(err?.message || '').includes('UNIQUE constraint failed') && submissionToken) {
-        const existing = getEntryBySubmissionToken(submissionToken);
-        if (existing) {
-          return res.status(200).json({ entry: existing, duplicate: true });
+      await removePhotos(savedPhotos);
+      if (
+        (String(err?.message || '').includes('UNIQUE constraint failed') || err?.code === '23505') &&
+        submissionToken
+      ) {
+        try {
+          const store = await getStore();
+          const existing = await store.getEntryBySubmissionToken(submissionToken);
+          if (existing) {
+            return res.status(200).json({ entry: existing, duplicate: true });
+          }
+        } catch {
+          // fall through to error handler
         }
       }
-      console.error('Failed to create entry:', err);
-      return res.status(500).json({ error: 'We could not save your memory page right now. Please try again.' });
+      return handleApiError(res, err, 'We could not save your memory page right now. Please try again.');
     }
   });
 });
 
-// Admin moderation routes (protected by ADMIN_TOKEN)
-app.get('/api/admin/entries', adminLimiter, requireAdmin, (_req, res) => {
+app.get('/api/admin/entries', adminLimiter, requireAdmin, async (_req, res) => {
   try {
-    const entries = listAllEntriesForAdmin();
+    const store = await getStore();
+    const entries = await store.listAllEntriesForAdmin();
     return res.json({ entries });
   } catch (err) {
-    console.error('Admin list error:', err);
-    return res.status(500).json({ error: 'Unable to load entries for moderation.' });
+    return handleApiError(res, err, 'Unable to load entries for moderation.');
   }
 });
 
-app.patch('/api/admin/entries/:id/visibility', adminLimiter, requireAdmin, (req, res) => {
+app.patch('/api/admin/entries/:id/visibility', adminLimiter, requireAdmin, async (req, res) => {
   const { id } = req.params;
   if (!isValidUuid(id)) {
     return res.status(404).json({ error: 'Entry not found.' });
   }
-  const isHidden = Boolean(req.body?.isHidden);
   try {
-    const updated = setEntryVisibility(id, isHidden);
+    const store = await getStore();
+    const updated = await store.setEntryVisibility(id, Boolean(req.body?.isHidden));
     if (!updated) {
       return res.status(404).json({ error: 'Entry not found.' });
     }
     return res.json({ entry: updated });
   } catch (err) {
-    console.error('Admin visibility error:', err);
-    return res.status(500).json({ error: 'Could not update entry visibility.' });
+    return handleApiError(res, err, 'Could not update entry visibility.');
   }
 });
 
-app.delete('/api/admin/entries/:id', adminLimiter, requireAdmin, (req, res) => {
+app.delete('/api/admin/entries/:id', adminLimiter, requireAdmin, async (req, res) => {
   const { id } = req.params;
   if (!isValidUuid(id)) {
     return res.status(404).json({ error: 'Entry not found.' });
   }
   try {
-    const deleted = deleteEntryById(id);
+    const store = await getStore();
+    const deleted = await store.deleteEntryById(id);
     if (!deleted) {
       return res.status(404).json({ error: 'Entry not found.' });
     }
-    cleanupSavedFiles(deleted.photos);
+    await removePhotos(deleted.photos);
     return res.json({ ok: true, id: deleted.id });
   } catch (err) {
-    console.error('Admin delete error:', err);
-    return res.status(500).json({ error: 'Could not delete entry.' });
+    return handleApiError(res, err, 'Could not delete entry.');
   }
 });
 
@@ -389,12 +401,14 @@ app.delete('/api/admin/entries/:id', adminLimiter, requireAdmin, (req, res) => {
 // Intentionally collects and returns zero sender-identifying metadata.
 // ---------------------------------------------------------------------------
 
-// Public: list ONLY approved letters, optionally filtered by recipient name (case-insensitive)
-app.get('/api/letters', (req, res) => {
+app.get('/api/letters', async (req, res) => {
   try {
+    const store = await getStore();
     const recipient = typeof req.query.recipient === 'string' ? req.query.recipient.slice(0, 80) : '';
-    const letters = listApprovedLetters(recipient);
-    const total = countApprovedLetters();
+    const [letters, total] = await Promise.all([
+      store.listApprovedLetters(recipient),
+      store.countApprovedLetters(),
+    ]);
     const trimmedQuery = recipient.trim();
     return res.json({
       letters,
@@ -403,32 +417,28 @@ app.get('/api/letters', (req, res) => {
       matchCount: trimmedQuery ? letters.length : total,
     });
   } catch (err) {
-    console.error('Failed to list approved letters:', err);
-    return res.status(500).json({ error: 'Unable to open the letter box right now. Please try again.' });
+    return handleApiError(res, err, 'Unable to open the letter box right now. Please try again.');
   }
 });
 
-// Public: fetch single approved letter
-app.get('/api/letters/:id', (req, res) => {
+app.get('/api/letters/:id', async (req, res) => {
   const { id } = req.params;
   if (!isValidUuid(id)) {
     return res.status(404).json({ error: 'Letter not found.' });
   }
   try {
-    const letter = getApprovedLetterById(id);
+    const store = await getStore();
+    const letter = await store.getApprovedLetterById(id);
     if (!letter) {
       return res.status(404).json({ error: 'Letter not found.' });
     }
     return res.json({ letter });
   } catch (err) {
-    console.error('Failed to load letter:', err);
-    return res.status(500).json({ error: 'Unable to open this letter right now.' });
+    return handleApiError(res, err, 'Unable to open this letter right now.');
   }
 });
 
-// Public: submit a new anonymous letter (stored as 'pending' until curator review)
-app.post('/api/letters', createLetterLimiter, (req, res) => {
-  // Silent honeypot protection against automated spam
+app.post('/api/letters', createLetterLimiter, async (req, res) => {
   if (typeof req.body?.website === 'string' && req.body.website.trim().length > 0) {
     return res.status(201).json({
       receipt: {
@@ -452,16 +462,17 @@ app.post('/api/letters', createLetterLimiter, (req, res) => {
   const { recipientType, recipientName, recipientNormalized, content, submissionToken } =
     validation.data;
 
-  // Idempotency check prevents accidental duplicate submissions
-  if (submissionToken) {
-    const existing = getLetterReceiptBySubmissionToken(submissionToken);
-    if (existing) {
-      return res.status(200).json({ receipt: existing, duplicate: true });
-    }
-  }
-
   try {
-    const receipt = insertUnsaidLetter({
+    const store = await getStore();
+
+    if (submissionToken) {
+      const existing = await store.getLetterReceiptBySubmissionToken(submissionToken);
+      if (existing) {
+        return res.status(200).json({ receipt: existing, duplicate: true });
+      }
+    }
+
+    const receipt = await store.insertUnsaidLetter({
       id: crypto.randomUUID(),
       recipientType,
       recipientName,
@@ -472,32 +483,39 @@ app.post('/api/letters', createLetterLimiter, (req, res) => {
     });
     return res.status(201).json({ receipt, duplicate: false });
   } catch (err) {
-    if (String(err?.message || '').includes('UNIQUE constraint failed') && submissionToken) {
-      const existing = getLetterReceiptBySubmissionToken(submissionToken);
-      if (existing) {
-        return res.status(200).json({ receipt: existing, duplicate: true });
+    if (
+      (String(err?.message || '').includes('UNIQUE constraint failed') || err?.code === '23505') &&
+      submissionToken
+    ) {
+      try {
+        const store = await getStore();
+        const existing = await store.getLetterReceiptBySubmissionToken(submissionToken);
+        if (existing) {
+          return res.status(200).json({ receipt: existing, duplicate: true });
+        }
+      } catch {
+        // fall through
       }
     }
-    console.error('Failed to save anonymous letter:', err);
-    return res.status(500).json({ error: 'We could not save your letter right now. Please try again.' });
+    return handleApiError(res, err, 'We could not save your letter right now. Please try again.');
   }
 });
 
-// Admin: list letters for moderation
-app.get('/api/admin/letters', adminLimiter, requireAdmin, (req, res) => {
+app.get('/api/admin/letters', adminLimiter, requireAdmin, async (req, res) => {
   try {
+    const store = await getStore();
     const status = typeof req.query.status === 'string' ? req.query.status.trim() : '';
-    const letters = listLettersForAdmin(status);
-    const counts = getAdminLetterCounts();
+    const [letters, counts] = await Promise.all([
+      store.listLettersForAdmin(status),
+      store.getAdminLetterCounts(),
+    ]);
     return res.json({ letters, counts });
   } catch (err) {
-    console.error('Admin letters list error:', err);
-    return res.status(500).json({ error: 'Unable to load letters for moderation.' });
+    return handleApiError(res, err, 'Unable to load letters for moderation.');
   }
 });
 
-// Admin: update letter moderation status ('pending' | 'approved' | 'hidden')
-app.patch('/api/admin/letters/:id/status', adminLimiter, requireAdmin, (req, res) => {
+app.patch('/api/admin/letters/:id/status', adminLimiter, requireAdmin, async (req, res) => {
   const { id } = req.params;
   if (!isValidUuid(id)) {
     return res.status(404).json({ error: 'Letter not found.' });
@@ -507,34 +525,33 @@ app.patch('/api/admin/letters/:id/status', adminLimiter, requireAdmin, (req, res
     return res.status(400).json({ error: 'Status must be pending, approved, or hidden.' });
   }
   try {
-    const updated = updateLetterModerationStatus(id, status);
+    const store = await getStore();
+    const updated = await store.updateLetterModerationStatus(id, status);
     if (!updated) {
       return res.status(404).json({ error: 'Letter not found.' });
     }
-    const counts = getAdminLetterCounts();
+    const counts = await store.getAdminLetterCounts();
     return res.json({ letter: updated, counts });
   } catch (err) {
-    console.error('Admin letter status error:', err);
-    return res.status(500).json({ error: 'Could not update letter status.' });
+    return handleApiError(res, err, 'Could not update letter status.');
   }
 });
 
-// Admin: permanently delete a letter
-app.delete('/api/admin/letters/:id', adminLimiter, requireAdmin, (req, res) => {
+app.delete('/api/admin/letters/:id', adminLimiter, requireAdmin, async (req, res) => {
   const { id } = req.params;
   if (!isValidUuid(id)) {
     return res.status(404).json({ error: 'Letter not found.' });
   }
   try {
-    const deleted = deleteLetterById(id);
+    const store = await getStore();
+    const deleted = await store.deleteLetterById(id);
     if (!deleted) {
       return res.status(404).json({ error: 'Letter not found.' });
     }
-    const counts = getAdminLetterCounts();
+    const counts = await store.getAdminLetterCounts();
     return res.json({ ok: true, id, counts });
   } catch (err) {
-    console.error('Admin letter delete error:', err);
-    return res.status(500).json({ error: 'Could not delete letter.' });
+    return handleApiError(res, err, 'Could not delete letter.');
   }
 });
 
@@ -543,8 +560,8 @@ app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'API endpoint not found.' });
 });
 
-// Serve built frontend in production
-if (fs.existsSync(DIST_DIR)) {
+// Serve built frontend when running self-hosted outside Vercel
+if (!process.env.VERCEL && fs.existsSync(DIST_DIR)) {
   app.use(express.static(DIST_DIR, { maxAge: '1h', index: false }));
   app.get('/{*splat}', (req, res) => {
     if (req.path.startsWith('/uploads/')) {
@@ -554,9 +571,14 @@ if (fs.existsSync(DIST_DIR)) {
   });
 }
 
-app.listen(PORT, () => {
-  console.log(`VI-Sanchika server listening on http://localhost:${PORT}`);
-  if (!isAdminConfigured) {
-    console.log('Note: Curator moderation endpoints are disabled until ADMIN_TOKEN is set (>= 12 chars) in .env');
-  }
-});
+// Start HTTP listener only when running as a standalone Node server
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => {
+    console.log(`VI-Sanchika server listening on http://localhost:${PORT} (db: ${getActiveDbMode()}, blob: ${isBlobConfigured() ? 'on' : 'off'})`);
+    if (!isAdminConfigured) {
+      console.log('Note: Curator moderation endpoints are disabled until ADMIN_TOKEN is set (>= 12 chars) in .env');
+    }
+  });
+}
+
+export default app;

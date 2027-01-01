@@ -14,6 +14,7 @@ import {
 import { ApiError, createEntry } from '../lib/api';
 import { formatBytes } from '../lib/date';
 import { clearDraft, createSubmissionToken, loadDraft, saveDraft } from '../lib/draft';
+import { optimizePhotoForUpload } from '../lib/imageResize';
 import type { LocalPhoto, MemoryEntry } from '../types/memory';
 import { JournalEntryPreview } from './JournalEntryPreview';
 
@@ -284,6 +285,10 @@ export function JournalComposer({
     setUploadProgress(photos.length > 0 ? 5 : 40);
 
     try {
+      const optimizedPhotos = await Promise.all(
+        photos.map((p) => optimizePhotoForUpload(p.file))
+      );
+
       const result = await createEntry(
         {
           name: name.trim(),
@@ -291,7 +296,7 @@ export function JournalComposer({
           resolution2027: resolution2027.trim(),
           submissionToken,
           website,
-          photos: photos.map((p) => p.file),
+          photos: optimizedPhotos,
         },
         (percent) => setUploadProgress(percent)
       );
