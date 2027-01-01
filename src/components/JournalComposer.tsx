@@ -391,8 +391,9 @@ export function JournalComposer({
     <section
       id="add-your-note"
       aria-labelledby={headingId}
-      className="mx-auto max-w-3xl px-5 py-10 sm:px-8 sm:py-16"
+      className="flex min-h-[calc(100dvh-73px)] items-center justify-center px-5 py-8 sm:px-8"
     >
+      <div className="w-full max-w-2xl">
       {/* Top return bar & step tracker */}
       <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
         <button
@@ -964,6 +965,7 @@ export function JournalComposer({
           )}
         </div>
       </form>
+      </div>
     </section>
   );
 }

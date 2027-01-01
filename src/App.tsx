@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CelebrationSection } from './components/CelebrationSection';
+import { ContentsScreen, CoverScreen } from './components/CoverScreen';
 import { CuratorDialog } from './components/CuratorDialog';
 import { Footer } from './components/Footer';
-import { Header } from './components/Header';
-import { HeroSection } from './components/HeroSection';
+import { Header, type AppView } from './components/Header';
 import { JournalComposer } from './components/JournalComposer';
 import { LetterComposer } from './components/LetterComposer';
 import { LetterEnvelopeDialog } from './components/LetterEnvelopeDialog';
@@ -14,7 +14,7 @@ import { ApiError, fetchEntries, fetchLetters } from './lib/api';
 import type { MemoryEntry, UnsaidLetter } from './types/memory';
 
 export function App() {
-  const [activeView, setActiveView] = useState<'home' | 'write' | 'letters'>('home');
+  const [activeView, setActiveView] = useState<AppView>('cover');
 
   // Memory diary state
   const [entries, setEntries] = useState<MemoryEntry[]>([]);
@@ -98,7 +98,6 @@ export function App() {
     }
   }, []);
 
-  // Debounce memory search
   useEffect(() => {
     const timer = window.setTimeout(() => {
       void loadMemories(searchQuery);
@@ -106,7 +105,6 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [searchQuery, loadMemories]);
 
-  // Debounce recipient letter search
   useEffect(() => {
     const timer = window.setTimeout(() => {
       void loadLetters(letterSearchQuery);
@@ -114,43 +112,9 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [letterSearchQuery, loadLetters]);
 
-  const scrollToSection = (id: string) => {
-    window.setTimeout(() => {
-      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
-    }, 90);
-  };
-
-  const handleGoHome = () => {
-    setActiveView('home');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const handleStartWriting = () => {
-    setActiveView('write');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const handleWriteLetter = () => {
-    setActiveView('letters');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const handleExploreMemories = () => {
-    if (activeView !== 'home') {
-      setActiveView('home');
-      scrollToSection('our-memories');
-      return;
-    }
-    scrollToSection('our-memories');
-  };
-
-  const handleExploreLetters = () => {
-    if (activeView !== 'home') {
-      setActiveView('home');
-      scrollToSection('unsaid-letters');
-      return;
-    }
-    scrollToSection('unsaid-letters');
+  const goTo = (view: AppView) => {
+    setActiveView(view);
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const handleEntryCreated = () => {
@@ -159,8 +123,7 @@ export function App() {
   };
 
   return (
-    <div className="min-h-dvh bg-cream text-ink">
-      {/* Delicate archival paper grain */}
+    <div className="flex min-h-dvh flex-col bg-cream text-ink">
       <div className="paper-grain" aria-hidden="true" />
 
       <a
@@ -172,58 +135,77 @@ export function App() {
 
       <Header
         activeView={activeView}
-        onGoHome={handleGoHome}
-        onExploreMemories={handleExploreMemories}
-        onExploreLetters={handleExploreLetters}
-        onStartWriting={handleStartWriting}
+        onGoHome={() => goTo('cover')}
+        onOpenMemories={() => goTo('memories')}
+        onOpenLetters={() => goTo('letters')}
+        onStartWriting={() => goTo('write')}
       />
 
-      <main id="main-content">
-        {activeView === 'write' ? (
+      <main id="main-content" className="flex-1">
+        {activeView === 'cover' && (
+          <CoverScreen
+            onOpenBook={() => goTo('contents')}
+            onGoMemories={() => goTo('memories')}
+            onGoLetters={() => goTo('letters')}
+          />
+        )}
+
+        {activeView === 'contents' && (
+          <ContentsScreen
+            entryCount={totalEntries}
+            letterCount={totalLetters}
+            onStartWriting={() => goTo('write')}
+            onOpenMemories={() => goTo('memories')}
+            onOpenLetters={() => goTo('letters')}
+            onOpenCelebrate={() => goTo('celebrate')}
+          />
+        )}
+
+        {activeView === 'write' && (
           <JournalComposer
             onSuccess={handleEntryCreated}
-            onExploreMemories={handleExploreMemories}
-            onBackHome={handleGoHome}
+            onExploreMemories={() => goTo('memories')}
+            onBackHome={() => goTo('contents')}
           />
-        ) : activeView === 'letters' ? (
-          <LetterComposer onBackToLetters={handleExploreLetters} />
-        ) : (
-          <>
-            <HeroSection
-              entryCount={totalEntries}
-              onStartWriting={handleStartWriting}
-              onExploreMemories={handleExploreMemories}
-            />
-
-            <MemoryGallery
-              entries={entries}
-              totalEntries={totalEntries}
-              searchQuery={searchQuery}
-              onSearchChange={setSearchQuery}
-              isLoading={isLoading}
-              error={loadError}
-              onRetry={() => void loadMemories(searchQuery)}
-              onOpenEntry={(entry) => setSelectedEntry(entry)}
-              onStartWriting={handleStartWriting}
-            />
-
-            <UnsaidLettersSection
-              letters={letters}
-              totalLetters={totalLetters}
-              searchQuery={letterSearchQuery}
-              onSearchChange={setLetterSearchQuery}
-              isLoading={lettersLoading}
-              error={lettersError}
-              onRetry={() => void loadLetters(letterSearchQuery)}
-              onWriteLetter={handleWriteLetter}
-              onOpenLetter={(letter, isFirstOpen) =>
-                setSelectedLetter({ letter, isFirstOpen })
-              }
-            />
-
-            <CelebrationSection />
-          </>
         )}
+
+        {activeView === 'memories' && (
+          <MemoryGallery
+            entries={entries}
+            totalEntries={totalEntries}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            isLoading={isLoading}
+            error={loadError}
+            onRetry={() => void loadMemories(searchQuery)}
+            onOpenEntry={(entry) => setSelectedEntry(entry)}
+            onStartWriting={() => goTo('write')}
+            onNextChapter={() => goTo('letters')}
+          />
+        )}
+
+        {activeView === 'letters' && (
+          <UnsaidLettersSection
+            letters={letters}
+            totalLetters={totalLetters}
+            searchQuery={letterSearchQuery}
+            onSearchChange={setLetterSearchQuery}
+            isLoading={lettersLoading}
+            error={lettersError}
+            onRetry={() => void loadLetters(letterSearchQuery)}
+            onWriteLetter={() => goTo('write-letter')}
+            onOpenLetter={(letter, isFirstOpen) =>
+              setSelectedLetter({ letter, isFirstOpen })
+            }
+            onNextChapter={() => goTo('celebrate')}
+          />
+        )}
+
+        {activeView === 'write-letter' && (
+          <LetterComposer onBackToLetters={() => goTo('letters')} />
+        )}
+
+        {activeView === 'celebrate' && <CelebrationSection />}
       </main>
 
       <Footer onOpenCurator={() => setCuratorOpen(true)} />

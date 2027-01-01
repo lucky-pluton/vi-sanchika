@@ -179,7 +179,7 @@ export function CelebrationSection() {
     <section
       ref={sectionRef}
       aria-labelledby="celebration-heading"
-      className="relative overflow-hidden bg-cream py-20 sm:py-28"
+      className="relative flex min-h-[calc(100dvh-73px)] items-center justify-center overflow-hidden bg-cream px-5 py-12"
     >
       {/* Subtle warm editorial corner glows */}
       <div
@@ -207,17 +207,13 @@ export function CelebrationSection() {
 
         <h2
           id="celebration-heading"
-          className="font-serif text-2xl font-normal text-sepia italic sm:text-3xl"
+          className="font-serif text-xl font-normal text-sepia italic sm:text-2xl"
         >
           Here&rsquo;s to what we&rsquo;ll make of it.
         </h2>
 
-        <p className="mt-4 font-serif text-4xl leading-[1.12] font-normal tracking-tight text-ink sm:text-6xl">
+        <p className="mt-3 font-serif text-4xl leading-[1.12] font-normal tracking-tight text-ink sm:text-6xl">
           HAPPY NEW YEAR <span className="text-saffron">2027</span>!
-        </p>
-
-        <p className="mx-auto mt-5 max-w-md text-base text-sepia sm:text-lg">
-          Wishing you new ideas, warm friendships, and countless smiles.
         </p>
 
         <div className="mt-9">
@@ -227,23 +223,11 @@ export function CelebrationSection() {
             className="inline-flex min-h-12 cursor-pointer items-center gap-2 rounded-full border border-teal/35 bg-paper px-7 py-3 text-[15px] font-medium text-teal-deep shadow-xs transition-all hover:border-teal hover:bg-teal hover:text-paper"
           >
             <PartyPopper className="h-4 w-4" aria-hidden="true" />
-            <span>Celebrate 2027</span>
+            <span>Celebrate</span>
           </button>
         </div>
 
-        <div className="mx-auto mt-14 flex max-w-md items-center gap-4" aria-hidden="true">
-          <div className="h-px flex-1 bg-rule-strong/70" />
-          <img
-            src="/vicharanashala-logo.png"
-            alt=""
-            width={34}
-            height={34}
-            className="brand-logo-blend h-8 w-8 object-contain"
-          />
-          <div className="h-px flex-1 bg-rule-strong/70" />
-        </div>
-
-        <p className="mt-6 font-serif text-lg tracking-wide text-ink sm:text-xl">
+        <p className="mt-10 font-serif text-base tracking-wide text-ink sm:text-lg">
           Different journeys. Different memories.{' '}
           <span className="text-teal-deep">One Vicharanashala.</span>
         </p>
